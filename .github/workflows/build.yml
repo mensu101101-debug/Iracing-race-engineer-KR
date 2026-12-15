@@ -1,10 +1,12 @@
 name: Build Windows EXE
 
-# v0.1.0 같은 태그를 올리면 EXE를 만들어서 Releases에 올림.
-# Actions 탭에서 "Run workflow"로 직접 돌리면 결과 zip을 Artifacts로만 받을 수 있음.
+# main에 코드가 올라오면 EXE를 만들어서 Releases에 올림.
+# 버전은 src/credits.py의 VERSION (예: 0.1.0 → 릴리스 v0.1.0). 같은 버전이면 그 릴리스의 zip을 새로 바꿈.
+# Actions 탭에서 "Run workflow"로 직접 돌려도 됨.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths-ignore: ["README.md", "RELEASE_NOTES.md", "LICENSE.txt"]
   workflow_dispatch:
 
 permissions:
@@ -26,7 +28,11 @@ jobs:
           pip install -r requirements.txt pyinstaller
 
       - name: Version info
-        run: python build/make_version.py
+        shell: pwsh
+        run: |
+          python build/make_version.py
+          $v = python -c "import sys; sys.path.insert(0, 'src'); import credits; print(credits.VERSION)"
+          echo "VER=v$v" >> $env:GITHUB_ENV
 
       - name: Build EXE (PyInstaller)
         run: >
@@ -58,9 +64,8 @@ jobs:
         run: |
           Copy-Item dist_extras/* dist/TRL_Engineer/
           Copy-Item corners.json, config.example.json, README.md, LICENSE.txt dist/TRL_Engineer/
-          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "test-$env:GITHUB_RUN_NUMBER" }
-          Compress-Archive -Path dist/TRL_Engineer -DestinationPath "TRL_Engineer_$ver.zip"
-          echo "ZIP=TRL_Engineer_$ver.zip" >> $env:GITHUB_ENV
+          Compress-Archive -Path dist/TRL_Engineer -DestinationPath "TRL_Engineer_$env:VER.zip"
+          echo "ZIP=TRL_Engineer_$env:VER.zip" >> $env:GITHUB_ENV
 
       - uses: actions/upload-artifact@v4
         with:
@@ -68,8 +73,11 @@ jobs:
           path: ${{ env.ZIP }}
 
       - name: Release
-        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.VER }}
+          name: TRL Race Engineer KR ${{ env.VER }}
+          target_commitish: ${{ github.sha }}
           files: ${{ env.ZIP }}
           body_path: RELEASE_NOTES.md
+          make_latest: true

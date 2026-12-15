@@ -43,7 +43,7 @@ py -3.12 -m pip install -r requirements.txt
 py -3.12 src/main.py --sim --type
 ```
 
-`v0.1.0` 같은 태그를 push하면 GitHub Actions가 Windows EXE를 만들어 Releases에 올립니다.
+main에 push하면 GitHub Actions가 Windows EXE를 만들어 Releases에 올립니다 (버전은 `src/credits.py`의 `VERSION`).
 
 ## 알려진 한계 (v0.1)
 
