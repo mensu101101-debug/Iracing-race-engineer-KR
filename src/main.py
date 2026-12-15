@@ -29,11 +29,16 @@ def load_config():
 
 
 def setup_hotkeys(cfg, engine, ai, voice):
+    """단축키 등록. 설정 창에서 바꾸면 다시 불려서 예전 키는 지우고 새로 등록."""
     try:
         import keyboard
     except Exception as e:
         print(f"[단축키] keyboard 모듈 없음: {e}")
         return
+    try:
+        keyboard.unhook_all_hotkeys()
+    except Exception:
+        pass
     hk = cfg["hotkeys"]
     actions = {
         "ask": ai.on_ask_button if ai else (lambda: voice.say("AI가 꺼져 있어.")),
@@ -45,7 +50,10 @@ def setup_hotkeys(cfg, engine, ai, voice):
     for name, fn in actions.items():
         key = hk.get(name)
         if key:
-            keyboard.add_hotkey(key, lambda f=fn: threading.Thread(target=f, daemon=True).start())
+            try:
+                keyboard.add_hotkey(key, lambda f=fn: threading.Thread(target=f, daemon=True).start())
+            except Exception as e:
+                print(f"[단축키] '{key}' 등록 실패: {e}")
     print("[단축키] " + ", ".join(f"{k}={v}" for k, v in hk.items()))
 
 
@@ -55,7 +63,7 @@ def main():
             stream.reconfigure(errors="replace")
         except Exception:
             pass
-    p = argparse.ArgumentParser(description="TRL Race Engineer KR")
+    p = argparse.ArgumentParser(description="iRacing Race Engineer KR")
     p.add_argument("--sim", action="store_true", help="iRacing 없이 가짜 레이스")
     p.add_argument("--speed", type=float, default=10.0, help="시뮬레이션 배속")
     p.add_argument("--no-voice", action="store_true")
@@ -120,8 +128,49 @@ def main():
                     ai.ask_text(line.strip())
         threading.Thread(target=console, daemon=True).start()
 
+    def apply_settings(new):
+        """설정 창에서 저장 → 실행 중인 프로그램에 바로 반영 (음성·장치는 다음 말부터, 단축키·AI 키는 즉시)."""
+        old_whisper = cfg.get("whisper_model")
+        cfg.update(new)                       # 엔진·음성·AI가 모두 같은 cfg를 보고 있음
+        setup_hotkeys(cfg, engine, ai, voice)
+        if ai:
+            ai.reload()
+            if new.get("whisper_model") != old_whisper and ai.stt is not None:
+                print("[설정] 음성인식 정확도는 프로그램을 다시 켜면 바뀌어")
+        print("[설정] 적용 완료")
+
     from overlay import Overlay
-    Overlay(engine, voice, cfg, on_quit=lambda: os._exit(0)).run()
+    ov = Overlay(engine, voice, cfg, on_quit=lambda: os._exit(0))
+
+    def open_settings(tab=None):
+        from setup_wizard import SetupWizard
+        SetupWizard(master=ov.root, tab=tab, voice=voice, on_saved=apply_settings)
+
+    def check_update(manual=False):
+        import updater
+
+        def show(info):
+            ov.root.after(0, lambda: updater.UpdateDialog(ov.root, info, on_quit=lambda: os._exit(0)))
+        if manual:
+            def run():
+                try:
+                    info = updater.check()
+                    if info:
+                        show(info)
+                    else:
+                        voice.say("최신 버전이야.")
+                except Exception as e:
+                    print(f"[업데이트] 확인 실패: {e}")
+                    voice.say("업데이트 확인에 실패했어. 인터넷을 확인해줘.")
+            threading.Thread(target=run, daemon=True).start()
+        else:
+            updater.check_async(show)
+
+    ov.on_settings = open_settings
+    ov.on_check_update = lambda: check_update(manual=True)
+    if cfg.get("check_updates", True):
+        ov.root.after(3000, check_update)
+    ov.run()
 
 
 if __name__ == "__main__":

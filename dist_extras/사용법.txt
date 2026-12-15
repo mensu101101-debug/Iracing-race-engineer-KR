@@ -1,5 +1,5 @@
-TRL Race Engineer KR 사용법
-==========================
+iRacing Race Engineer KR 사용법
+==============================
 제작: 서민수 (TRL Racing / TorqueLINE Racing)
 Discord @chiyokokutsuki · iRacing Minsoo Seo
 문의·버그 제보는 위 Discord로 연락 주세요. 무단 재배포 금지 (LICENSE.txt 참고)
@@ -17,12 +17,12 @@ Discord @chiyokokutsuki · iRacing Minsoo Seo
 1. 처음 한 번만 준비
 --------------------
 (1) 압축 풀기
-    - 받은 zip을 원하는 곳에 풀기 (예: C:\TRL_Engineer)
+    - 받은 zip을 원하는 곳에 풀기 (예: C:\iRacing_Race_Engineer)
     - 파이썬 설치는 필요 없음 (프로그램 안에 들어 있음)
 
 (2) AI 키 넣기 (AI 질문 기능에만 필요. 연료 창·Relative·음성 알림은 키 없이 됨)
-    - TRL_Engineer.exe를 처음 실행하면 "설정 창"이 자동으로 뜸
-      (나중에 다시 열려면 "0_AI_키_설정.bat")
+    - iRacing_Race_Engineer.exe를 처음 실행하면 "설정 창"이 자동으로 뜸
+      (나중에 다시 열려면 "0_설정.bat" 또는 연료 창 오른쪽 클릭 → 설정)
     - 설정 창에서:
         ① "키 발급 사이트 열기" 버튼 → 사이트에서 키 만들고 복사
            · Groq (기본, 무료, 가장 빠름): 가입(카드 필요 없음) → API Keys → Create API Key
@@ -41,7 +41,7 @@ Discord @chiyokokutsuki · iRacing Minsoo Seo
         F15 : 전략 풀푸시
         F16 : 전략 세이브 (피트 1회 줄이기)
         F17 : 음성 끄기/켜기
-    - 다른 키를 쓰고 싶으면 config.json의 "hotkeys"를 바꾸기
+    - 다른 키를 쓰고 싶으면 설정 창 "단축키" 탭에서 바꾸기
 
 
 2. 테스트 (iRacing 없이)
@@ -62,9 +62,32 @@ Discord @chiyokokutsuki · iRacing Minsoo Seo
 ------------
 - iRacing 그래픽 설정에서 화면 모드를 "테두리 없는 창(Borderless Windowed)"으로
   (전체화면이면 창이 게임 뒤로 숨음)
-- "1_실행_iRacing.bat" (또는 TRL_Engineer.exe) 실행 → iRacing에서 차에 타면 자동 시작
+- "1_실행_iRacing.bat" (또는 iRacing_Race_Engineer.exe) 실행 → iRacing에서 차에 타면 자동 시작
 - 창은 왼쪽 클릭으로 끌어서 옮김 (위치 기억함)
-- 창 오른쪽 클릭: 전략 자동/풀푸시/세이브, Relative 창 보이기/숨기기, 음소거, 종료
+- 창 오른쪽 클릭: 전략 자동/풀푸시/세이브, Relative 창 보이기/숨기기, 음소거,
+  설정, 업데이트 확인, 종료
+
+
+3-1. 설정 창 (0_설정.bat 또는 연료 창 오른쪽 클릭 → 설정)
+------------------------------------------------------------
+[AI 키]   키 발급 사이트 열기 → 붙여넣기 → 연결 테스트
+[단축키]  질문·브리핑·풀푸시·세이브·음소거 키. 목록(F13~F24)에서 고르거나
+          "키 눌러서 지정"을 누른 뒤 Stream Deck 버튼을 누르면 그 키로 지정
+          (Stream Deck 앱에서도 같은 키로 맞춰야 함)
+[소리]    목소리가 나올 장치(헤드셋·스피커 등), 목소리 종류, 말 속도, 볼륨,
+          무전 효과, 문장 사이 쉼 줄이기, ▶ 미리 듣기
+          ※ 인터넷이 끊겨서 Windows 기본 음성으로 바뀌면 Windows 기본 장치로 나옴
+[마이크]  질문할 때 쓸 마이크, 3초 마이크 테스트, 음성인식 정확도(small/medium)
+          ※ 음성인식 정확도는 프로그램을 다시 켜야 바뀜
+저장하면 실행 중인 프로그램에도 바로 적용됨
+
+3-2. 업데이트
+-------------
+- 켤 때 GitHub에서 새 버전이 있는지 확인. 있으면 알림 창이 뜸
+- "지금 업데이트" → 받아서 바꾸고 자동으로 다시 켜짐
+  (config.json의 키·설정과 data 폴더의 주행 기록은 그대로)
+- 연료 창 오른쪽 클릭 → "업데이트 확인"으로 직접 확인도 가능
+- 업데이트를 끄려면 config.json에 "check_updates": false
 
 
 4. AI에게 이렇게 물어보기
@@ -113,8 +136,8 @@ data\overlay_pos.json 등     창 위치
 ------------
 - 창이 안 보임 → iRacing을 테두리 없는 창 모드로
 - Windows가 "PC 보호" 경고 → "추가 정보" → "실행" (서명 안 된 개인 프로그램이라 나오는 경고)
-- 백신이 막음 → TRL_Engineer 폴더를 예외에 추가
-- AI가 "API 키가 틀렸어" → "0_AI_키_설정.bat"에서 키를 다시 붙여넣고 연결 테스트
+- 백신이 막음 → iRacing_Race_Engineer 폴더를 예외에 추가
+- AI가 "API 키가 틀렸어" → "0_설정.bat"의 AI 키 탭에서 키를 다시 붙여넣고 연결 테스트
 - AI가 "요청이 너무 많아" → 무료 한도 초과. 잠깐 뒤에 다시, 또는 Groq·Gemini 둘 다 넣기
 - "잘 못 들었어" → 마이크가 Windows 기본 입력 장치인지 확인
 - Stream Deck 버튼이 안 먹힘 → 검은 창 위쪽 [단축키] 줄의 키와 Stream Deck 설정이 같은지 확인

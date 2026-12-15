@@ -15,9 +15,9 @@ text = f"""VSVersionInfo(
       StringStruct('CompanyName', 'TRL Racing (TorqueLINE Racing)'),
       StringStruct('FileDescription', '{c.APP_NAME}'),
       StringStruct('FileVersion', '{c.VERSION}'),
-      StringStruct('InternalName', 'TRL_Engineer'),
+      StringStruct('InternalName', '{c.EXE_NAME}'),
       StringStruct('LegalCopyright', '{c.COPYRIGHT} / Discord {c.DISCORD} / iRacing {c.IRACING_NAME}'),
-      StringStruct('OriginalFilename', 'TRL_Engineer.exe'),
+      StringStruct('OriginalFilename', '{c.EXE_NAME}.exe'),
       StringStruct('ProductName', '{c.APP_NAME}'),
       StringStruct('ProductVersion', '{c.VERSION}')])]),
     VarFileInfo([VarStruct('Translation', [0x0412, 1200])])

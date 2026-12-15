@@ -83,7 +83,8 @@ TOOLS = [
 class Recorder:
     """버튼 한 번 누르면 녹음 시작, 말이 끝나면(조용해지면) 자동 종료. 다시 누르면 즉시 종료."""
 
-    def __init__(self, silence_s=1.2, max_s=10.0, rate=16000):
+    def __init__(self, silence_s=1.2, max_s=10.0, rate=16000, cfg=None):
+        self.cfg = cfg or {}
         self.silence_s, self.max_s, self.rate = silence_s, max_s, rate
         self._stop = threading.Event()
         self.recording = False
@@ -100,7 +101,10 @@ class Recorder:
         t0 = time.time()
         block = int(self.rate * 0.1)
         try:
-            with sd.InputStream(samplerate=self.rate, channels=1, dtype="float32", blocksize=block) as st:
+            from audio_devices import resolve
+            dev = resolve(self.cfg.get("audio_input_device"), "input")   # 설정 창에서 고른 마이크
+            with sd.InputStream(samplerate=self.rate, channels=1, dtype="float32", blocksize=block,
+                                device=dev) as st:
                 while not self._stop.is_set() and time.time() - t0 < self.max_s:
                     data, _ = st.read(block)
                     chunks.append(data[:, 0].copy())
@@ -170,6 +174,13 @@ class AIEngineer:
         self.engine, self.voice, self.cfg = engine, voice, cfg
         self.history = []          # 최근 대화 (후속 질문용)
         self.busy = False
+        self.reload()
+        self.recorder = None
+        self.stt = None
+
+    def reload(self):
+        """AI 키·순서를 설정에서 다시 읽어 연결을 새로 만듦 (설정 창에서 저장하면 호출)."""
+        cfg = self.cfg
         self.client = None          # Claude (전용 방식)
         self.oa = {}                # 이름 → OpenAI 호환 클라이언트 (Gemini, Groq, OpenRouter, 내 PC)
         self.recent = {}            # 이름 → 최근 요청 시각들 (분당 제한 관리)
@@ -205,12 +216,10 @@ class AIEngineer:
         ready = [n for n in self.order if n in self.oa or (n == "claude" and self.client)]
         labels = [PROVIDERS[n]["label"] if n in PROVIDERS else "Claude" for n in ready]
         print(f"[AI] 사용 순서: {' → '.join(labels) or '없음 (config.json에 API 키 필요)'}")
-        self.recorder = None
-        self.stt = None
 
     def start_voice_input(self):
         if self.recorder is None:
-            self.recorder = Recorder(self.cfg["mic_silence_seconds"], self.cfg["mic_max_seconds"])
+            self.recorder = Recorder(self.cfg["mic_silence_seconds"], self.cfg["mic_max_seconds"], cfg=self.cfg)
             self.stt = Transcriber(self.cfg["whisper_model"], self.cfg["whisper_device"])
 
     # Stream Deck 질문 버튼

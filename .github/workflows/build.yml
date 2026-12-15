@@ -37,7 +37,7 @@ jobs:
       - name: Build EXE (PyInstaller)
         run: >
           pyinstaller --noconfirm --onedir --console
-          --name TRL_Engineer
+          --name iRacing_Race_Engineer
           --version-file build/version_info.txt
           --paths src
           --add-data "config.example.json;."
@@ -56,27 +56,27 @@ jobs:
       - name: Smoke test (EXE starts)
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath dist/TRL_Engineer/TRL_Engineer.exe -ArgumentList "--help" -NoNewWindow -Wait -PassThru
+          $p = Start-Process -FilePath dist/iRacing_Race_Engineer/iRacing_Race_Engineer.exe -ArgumentList "--help" -NoNewWindow -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "EXE --help failed: $($p.ExitCode)" }
 
       - name: Add launchers and docs
         shell: pwsh
         run: |
-          Copy-Item dist_extras/* dist/TRL_Engineer/
-          Copy-Item corners.json, config.example.json, README.md, LICENSE.txt dist/TRL_Engineer/
-          Compress-Archive -Path dist/TRL_Engineer -DestinationPath "TRL_Engineer_$env:VER.zip"
-          echo "ZIP=TRL_Engineer_$env:VER.zip" >> $env:GITHUB_ENV
+          Copy-Item dist_extras/* dist/iRacing_Race_Engineer/
+          Copy-Item corners.json, config.example.json, README.md, LICENSE.txt dist/iRacing_Race_Engineer/
+          Compress-Archive -Path dist/iRacing_Race_Engineer -DestinationPath "iRacing_Race_Engineer_KR_$env:VER.zip"
+          echo "ZIP=iRacing_Race_Engineer_KR_$env:VER.zip" >> $env:GITHUB_ENV
 
       - uses: actions/upload-artifact@v4
         with:
-          name: TRL_Engineer
+          name: iRacing_Race_Engineer_KR
           path: ${{ env.ZIP }}
 
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.VER }}
-          name: TRL Race Engineer KR ${{ env.VER }}
+          name: iRacing Race Engineer KR ${{ env.VER }}
           target_commitish: ${{ github.sha }}
           files: ${{ env.ZIP }}
           body_path: RELEASE_NOTES.md

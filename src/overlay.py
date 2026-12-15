@@ -30,7 +30,7 @@ class Overlay:
         voice.on_say = self._said
         sc = cfg.get("overlay_scale", 1.0)
         self.root = root = tk.Tk()
-        root.title("TRL Engineer")
+        root.title("iRacing Race Engineer KR")
         root.overrideredirect(True)
         root.attributes("-topmost", True)
         root.attributes("-alpha", cfg.get("overlay_alpha", 0.88))
@@ -52,7 +52,7 @@ class Overlay:
 
         head = tk.Frame(frame, bg=BG)
         head.grid(row=0, column=0, columnspan=2, sticky="we")
-        tk.Label(head, text="TRL ENGINEER", fg=ORANGE, bg=BG, font=F(10, "bold")).pack(side="left")
+        tk.Label(head, text="RACE ENGINEER", fg=ORANGE, bg=BG, font=F(10, "bold")).pack(side="left")
         self.status = tk.Label(head, text="연결 대기", fg=DIM, bg=BG, font=F(9))
         self.status.pack(side="right")
 
@@ -93,7 +93,13 @@ class Overlay:
         self.menu.add_separator()
         self.menu.add_command(label="Relative 창 보이기/숨기기", command=lambda: self.relative.toggle())
         self.menu.add_command(label="음성 끄기/켜기", command=voice.toggle_mute)
+        self.menu.add_separator()
+        self.menu.add_command(label="설정 (AI 키 · 단축키 · 소리 · 마이크)",
+                              command=lambda: self.on_settings and self.on_settings())
+        self.menu.add_command(label="업데이트 확인", command=lambda: self.on_check_update and self.on_check_update())
         self.menu.add_command(label="종료", command=self.quit)
+        self.on_settings = None
+        self.on_check_update = None
         self._drag = (0, 0)
         from relative_window import RelativeWindow
         self.relative = RelativeWindow(root, engine, cfg, self.menu)

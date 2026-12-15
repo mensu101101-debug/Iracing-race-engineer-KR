@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """파일 위치: 파이썬으로 실행할 때와 EXE로 실행할 때 모두 같은 규칙.
 - APP_DIR: 사용자가 고치는 파일(config.json, corners.json)과 기록(data 폴더)이 있는 곳
-           → EXE면 TRL_Engineer.exe가 있는 폴더, 파이썬이면 이 소스 폴더
+           → EXE면 iRacing_Race_Engineer.exe가 있는 폴더, 파이썬이면 이 소스 폴더
 - RES_DIR: 프로그램에 같이 묶여 있는 기본 파일(config.example.json 등)"""
 
 import shutil

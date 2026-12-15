@@ -1,4 +1,4 @@
-# TRL Race Engineer KR
+# iRacing Race Engineer KR
 
 iRacing용 **한국어 AI 레이스 엔지니어 + 연료 계산기 + Relative** 오버레이.
 
@@ -18,17 +18,35 @@ iRacing용 **한국어 AI 레이스 엔지니어 + 연료 계산기 + Relative**
 
 ## 받기
 
-오른쪽 **Releases**에서 최신 `TRL_Engineer_v*.zip`을 받아 압축을 풀면 끝. 파이썬 설치는 필요 없어요.
+오른쪽 **Releases**에서 최신 `iRacing_Race_Engineer_KR_v*.zip`을 받아 압축을 풀면 끝. 파이썬 설치는 필요 없어요.
 
 ## 처음 설정
 
-1. `TRL_Engineer.exe`(또는 `1_실행_iRacing.bat`)를 처음 실행하면 **설정 창**이 떠요.
+1. `iRacing_Race_Engineer.exe`(또는 `1_실행_iRacing.bat`)를 처음 실행하면 **설정 창**이 떠요.
 2. "키 발급 사이트 열기" → 무료 키 복사 → 붙여넣기 → "연결 테스트" → "저장하고 시작"
    - Groq (기본): <https://console.groq.com/keys>
    - Gemini (예비): <https://aistudio.google.com/apikey>
-   - 나중에 다시 바꾸려면 `0_AI_키_설정.bat`
+   - 나중에 다시 바꾸려면 `0_설정.bat` 또는 연료 창 오른쪽 클릭 → 설정
 3. iRacing 화면 모드를 **테두리 없는 창(Borderless Windowed)** 으로
 4. Stream Deck: 시스템 → 단축키 → ▼ 에서 F13(질문) · F14(브리핑) · F15(풀푸시) · F16(세이브) · F17(음소거)
+   - 키는 설정 창 **단축키** 탭에서 바꿀 수 있어요
+
+## 설정 창 (`0_설정.bat` 또는 연료 창 오른쪽 클릭 → 설정)
+
+| 탭 | 설정 |
+| --- | --- |
+| AI 키 | 키 발급 사이트 열기, 붙여넣기, 연결 테스트 |
+| 단축키 | 질문 · 브리핑 · 풀푸시 · 세이브 · 음소거 키 (목록에서 고르거나 버튼을 직접 눌러 지정) |
+| 소리 | 목소리가 나올 장치(헤드셋/스피커), 목소리 종류, 말 속도, 볼륨, 무전 효과, 미리 듣기 |
+| 마이크 | 질문할 때 쓸 마이크, 마이크 테스트, 음성인식 정확도 |
+
+저장하면 실행 중에도 바로 적용돼요.
+
+## 업데이트
+
+켤 때 새 버전이 있는지 GitHub에서 확인해요. 새 버전이 있으면 알림 창에서 **지금 업데이트**를 누르면
+받아서 바꾸고 다시 켜 줘요. `config.json`(키·설정)과 `data` 폴더(주행 기록)는 그대로 남아요.
+연료 창 오른쪽 클릭 → **업데이트 확인**으로 직접 확인할 수도 있어요.
 
 자세한 내용은 zip 안의 `사용법.txt`.
 
@@ -45,7 +63,11 @@ py -3.12 src/main.py --sim --type
 
 main에 push하면 GitHub Actions가 Windows EXE를 만들어 Releases에 올립니다 (버전은 `src/credits.py`의 `VERSION`).
 
-## 알려진 한계 (v0.1)
+## 로드맵
+
+지금까지 만든 것과 앞으로 만들 것은 [ROADMAP.md](ROADMAP.md)에 정리돼 있어요.
+
+## 알려진 한계
 
 - 연료 계산은 **내가 운전할 때만**. 팀원 데이터 공유는 다음 버전 예정
 - "몇 m 일찍 리프트 · 몇 초 손해"는 추정치

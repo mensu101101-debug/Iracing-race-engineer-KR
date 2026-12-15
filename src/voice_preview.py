@@ -25,8 +25,8 @@ def main():
         name = v["ShortName"]
         print(f"▶ {name}  ({'남자' if v['Gender'] == 'Male' else '여자'})")
         try:
-            tts = EdgeTTS(name, cfg.get("edge_rate", "+10%"), "+0%")
-            audio, sr = tts.synth(SAMPLE)
+            tts = EdgeTTS()
+            audio, sr = tts.synth(SAMPLE, name, cfg.get("edge_rate", "+10%"), "+0%")
             play(audio, sr)
             print("   무전 효과 켠 버전")
             play(radio_filter(audio, sr), sr)
