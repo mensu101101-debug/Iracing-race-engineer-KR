@@ -46,7 +46,7 @@ def image_path(cfg):
             q = APP_DIR / q
         if q.exists():
             return q
-    return resource("assets/default_cover.png")
+    return resource("assets/default_cover.jpg")
 
 
 PAGE = """<!DOCTYPE html>

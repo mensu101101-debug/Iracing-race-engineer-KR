@@ -472,7 +472,7 @@ class SetupWizard:
 
     def _cover_label(self):
         from pathlib import Path
-        name = Path(self.cover_image).name if self.cover_image else "기본 이미지 (SETUP HIDDEN)"
+        name = Path(self.cover_image).name if self.cover_image else "기본 이미지 (강아지 사진)"
         self.cover_img_label.config(text=f"지금: {name}")
 
     def _cover_pick(self):
