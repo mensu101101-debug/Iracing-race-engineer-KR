@@ -1,0 +1,228 @@
+# -*- coding: utf-8 -*-
+"""연료 계산: 랩별 소모량, 평균/지난 5랩/퀄리, 구간별 연료 지도, 브레이킹 구간 찾기."""
+
+import json
+import re
+from pathlib import Path
+
+SEGMENTS = 200            # 랩을 200칸으로 나눠 구간별 연료 기록 (노르트 컴바인이면 한 칸 약 127 m)
+from paths import DATA_DIR
+
+HISTORY_DIR = DATA_DIR / "history"
+
+
+def _safe(name):
+    return re.sub(r"[^\w\-]+", "_", name or "unknown").strip("_")[:80]
+
+
+class FuelModel:
+    def __init__(self):
+        self.reset_session()
+        self.track = None
+        self.car = None
+        self.history = {"laps": [], "zones": {}}   # 트랙+차별로 파일에 저장되는 기록
+
+    # ------------------------------------------------------------------ 세션
+    def reset_session(self):
+        self.laps = []                 # 이번 실행에서 기록한 랩
+        self.prev_completed = None
+        self.lap_start_fuel = None
+        self.lap_had_pit = False
+        self.lap_ok = False            # 이번 랩을 처음부터 기록했는지
+        self.lap_saving = False        # 이번 랩에 세이브 지시가 있었는지
+        self.prev_fuel = None
+        self.prev_pct = None
+        self.seg_fuel = [0.0] * SEGMENTS
+        self.lap_events = []           # 이번 랩의 리프트 지점들
+        self.full_rate_samples = []    # 풀스로틀 때 연료 소모율 (L/s)
+        self._lift = None
+        self.pending_lap_time = None
+
+    def set_car_track(self, track, car):
+        if track == self.track and car == self.car:
+            return
+        self.track, self.car = track, car
+        self.reset_session()
+        self.history = {"laps": [], "zones": {}}
+        path = self._history_path()
+        if path.exists():
+            try:
+                self.history = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+
+    def _history_path(self):
+        HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+        return HISTORY_DIR / f"{_safe(self.track)}__{_safe(self.car)}.json"
+
+    def save_history(self):
+        if not self.track:
+            return
+        self.history["laps"] = self.history["laps"][-300:]
+        self._history_path().write_text(json.dumps(self.history, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    # ---------------------------------------------------------------- 업데이트
+    def update(self, s, saving=False):
+        """텔레메트리 한 번 들어올 때마다 호출. 랩이 끝나면 그 랩 정보를 돌려줌.
+        saving=True면 엔지니어가 연료 세이브를 시킨 중 (푸시 기준 평균에서 뺌)."""
+        finished = None
+        if saving:
+            self.lap_saving = True
+        fuel, pct, completed = s["fuel"], s["lap_dist_pct"], s["lap_completed"]
+        if fuel is None or completed is None or pct is None:
+            return None
+        if s["on_pit_road"]:
+            self.lap_had_pit = True
+
+        # 구간별 연료: 연료가 줄어든 만큼 지금 칸에 더하기 (주유로 늘어난 건 무시)
+        if self.prev_fuel is not None and not s["on_pit_road"]:
+            used = self.prev_fuel - fuel
+            if 0 <= used < 1.0:
+                seg = min(int(pct * SEGMENTS), SEGMENTS - 1)
+                self.seg_fuel[seg] += used
+        self.prev_fuel = fuel
+
+        # 풀스로틀 연료 소모율 표본
+        if s["throttle"] > 0.97 and s["fuel_use_lps"] > 0 and not s["on_pit_road"]:
+            self.full_rate_samples.append(s["fuel_use_lps"])
+            if len(self.full_rate_samples) > 3000:
+                self.full_rate_samples = self.full_rate_samples[-2000:]
+
+        # 리프트 지점 찾기: 풀스로틀 → 스로틀 뗌 → 브레이크
+        if self._lift is None and s["throttle"] < 0.1 and self._was_full:
+            self._lift = {"pct": pct, "speed": s["speed"], "braked": False, "min_speed": s["speed"]}
+        if self._lift is not None:
+            self._lift["min_speed"] = min(self._lift["min_speed"], s["speed"])
+            if s["brake"] > 0.2:
+                self._lift["braked"] = True
+            if s["throttle"] > 0.3:
+                if self._lift["braked"]:
+                    self.lap_events.append(self._lift)
+                self._lift = None
+        self._was_full = s["throttle"] > 0.95
+
+        # 랩 경계
+        if self.prev_completed is None:
+            self.prev_completed = completed
+            self.lap_start_fuel = fuel
+            self.lap_ok = False             # 중간부터 시작한 랩
+        elif completed > self.prev_completed:
+            used = self.lap_start_fuel - fuel if self.lap_start_fuel is not None else None
+            valid = (self.lap_ok and used is not None and used > 0 and not self.lap_had_pit
+                     and completed - self.prev_completed == 1)
+            finished = {
+                "lap": completed, "fuel_used": round(used, 3) if used is not None else None,
+                "fuel_after": round(fuel, 2), "valid": valid, "pit_lap": self.lap_had_pit,
+                "session_type": s["session_type"], "lap_time": None, "saving": self.lap_saving,
+            }
+            self.laps.append(finished)
+            if valid:
+                self._store_lap_shape(segments=not self.lap_saving)
+            self.pending_lap_time = finished
+            self.prev_completed = completed
+            self.lap_start_fuel = fuel
+            self.lap_had_pit = s["on_pit_road"]
+            self.lap_ok = True
+            self.lap_saving = saving
+            self.seg_fuel = [0.0] * SEGMENTS
+            self.lap_events = []
+        elif completed < self.prev_completed:
+            self.reset_session()
+
+        # 랩타임은 결승선 통과 후 조금 뒤에 갱신됨 → 다음 랩 10% 지점에서 채움
+        if self.pending_lap_time and pct > 0.1 and pct < 0.5:
+            lt = s["lap_last_time"]
+            self.pending_lap_time["lap_time"] = lt if lt and lt > 0 else None
+            lap = self.pending_lap_time
+            if lap["valid"]:
+                self.history["laps"].append({k: lap[k] for k in ("fuel_used", "lap_time", "session_type", "saving")})
+                self.save_history()
+            self.pending_lap_time = None
+        return finished
+
+    _was_full = False
+
+    def _store_lap_shape(self, segments=True):
+        """유효 랩의 구간별 연료(세이브 안 한 랩만)와 브레이킹 구간을 누적 평균으로 저장."""
+        h = self.history
+        if segments:
+            n = h.get("shape_laps", 0)
+            old = h.get("segments") or [0.0] * SEGMENTS
+            h["segments"] = [(o * n + v) / (n + 1) for o, v in zip(old, self.seg_fuel)]
+            h["shape_laps"] = n + 1
+        zones = h.setdefault("zones", {})
+        for e in self.lap_events:
+            key = None
+            for k, z in zones.items():          # 0.6% 이내면 같은 구간
+                if abs(z["pct"] - e["pct"]) < 0.006:
+                    key = k
+                    break
+            if key is None:
+                key = str(len(zones) + 1)
+                zones[key] = {"pct": e["pct"], "speed": e["speed"], "min_speed": e["min_speed"], "n": 0}
+            z = zones[key]
+            m = z["n"]
+            z["pct"] = (z["pct"] * m + e["pct"]) / (m + 1)
+            z["speed"] = (z["speed"] * m + e["speed"]) / (m + 1)
+            z["min_speed"] = (z["min_speed"] * m + e["min_speed"]) / (m + 1)
+            z["n"] = m + 1
+        if self.full_rate_samples:
+            rates = sorted(self.full_rate_samples)
+            h["full_rate_lps"] = rates[len(rates) // 2]
+
+    # ------------------------------------------------------------------ 결과
+    def valid_laps(self, session_type=None):
+        return [l for l in self.laps if l["valid"] and (session_type is None or l["session_type"] == session_type)]
+
+    def averages(self):
+        """평균 / 지난 5랩 / 퀄리 (iOverlay와 같은 세 가지)."""
+        cur = [l["fuel_used"] for l in self.valid_laps()]
+        hist_all = [l["fuel_used"] for l in self.history.get("laps", []) if l.get("fuel_used")]
+        quali = [l["fuel_used"] for l in self.history.get("laps", [])
+                 if l.get("session_type") in ("Qualify", "Lone Qualify", "Open Qualify") and l.get("fuel_used")]
+        avg = sum(cur) / len(cur) if cur else (sum(hist_all[-10:]) / len(hist_all[-10:]) if hist_all else None)
+        last5 = cur[-5:]
+        return {
+            "avg": avg,
+            "avg_source": "이번 세션" if cur else ("지난 기록" if hist_all else None),
+            "last5": sum(last5) / len(last5) if last5 else None,
+            "quali": sum(quali[-5:]) / len(quali[-5:]) if quali else None,
+            "last_lap": self.laps[-1] if self.laps else None,
+            "valid_count": len(cur),
+        }
+
+    def push_avg(self):
+        """세이브 안 하고 달린 랩의 소모량 (전략 계산의 기준)."""
+        cur = [l["fuel_used"] for l in self.valid_laps() if not l.get("saving")][-5:]
+        if cur:
+            return sum(cur) / len(cur)
+        hist = [l["fuel_used"] for l in self.history.get("laps", [])
+                if l.get("fuel_used") and not l.get("saving")
+                and l.get("session_type") not in ("Qualify", "Lone Qualify", "Open Qualify")][-5:]
+        if hist:
+            return sum(hist) / len(hist)
+        a = self.averages()
+        return a["last5"] or a["avg"]
+
+    def lap_time_avg(self):
+        times = [l["lap_time"] for l in self.valid_laps() if l.get("lap_time")]
+        if not times:
+            times = [l["lap_time"] for l in self.history.get("laps", []) if l.get("lap_time")][-10:]
+        return sum(times[-5:]) / len(times[-5:]) if times else None
+
+    def zones(self):
+        """브레이킹 구간 목록 (랩 순서대로 T1, T2...)."""
+        zs = [z for z in self.history.get("zones", {}).values() if z["n"] >= 2]
+        zs.sort(key=lambda z: z["pct"])
+        return zs
+
+    def sector_fuel(self, sector_starts):
+        seg = self.history.get("segments")
+        if not seg or not sector_starts:
+            return None
+        bounds = list(sector_starts) + [1.0]
+        out = []
+        for i in range(len(sector_starts)):
+            a, b = int(bounds[i] * SEGMENTS), int(bounds[i + 1] * SEGMENTS)
+            out.append(round(sum(seg[a:b]), 3))
+        return out

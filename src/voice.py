@@ -1,0 +1,233 @@
+# -*- coding: utf-8 -*-
+"""음성 출력.
+- 기본: edge-tts (Microsoft 신경망 음성, 사람에 가까움, 인터넷 필요, 무료)
+- 인터넷이 안 되거나 실패하면 자동으로 Windows 내장 음성으로 바꿔서 말함
+- radio_effect: 무전기 느낌 효과 (선택)"""
+
+import asyncio
+import queue
+import threading
+import time
+
+import numpy as np
+
+
+# ---------------------------------------------------------------- 숫자 읽기
+_DIG = "영일이삼사오육칠팔구"
+
+
+def sino(n):
+    """정수를 한자어 수로: 49 → 사십구, 105 → 백오, 2350 → 이천삼백오십."""
+    n = int(n)
+    if n == 0:
+        return "영"
+    out = ""
+    for value, unit in ((10000, "만"), (1000, "천"), (100, "백"), (10, "십")):
+        q, n = divmod(n, value)
+        if q:
+            out += ("" if q == 1 else sino(q)) + unit
+    if n:
+        out += _DIG[n]
+    return out
+
+
+def fix_numbers(text):
+    """TTS가 '49번'을 '마흔아홉번'으로 읽는 문제 → 번호·순위·랩은 '사십구번'처럼 한자어로 바꿔서 보냄.
+    #49 / 49번 → 사십구번, P4 / 4위 → 사위, 22랩 → 이십이 랩."""
+    import re
+    t = re.sub(r"#\s*(\d+)(\s*번)?", lambda m: f"{sino(m.group(1))}번", text)
+    t = re.sub(r"(?<![\d.])(\d+)\s*번", lambda m: f"{sino(m.group(1))}번", t)
+    t = re.sub(r"(?<![A-Za-z])P(\d+)\b", lambda m: f"{sino(m.group(1))}위", t)
+    t = re.sub(r"(?<![\d.])(\d+)\s*위", lambda m: f"{sino(m.group(1))}위", t)
+    native = {1: "한", 2: "두", 3: "세", 4: "네"}          # 한 랩, 두 랩은 그대로가 자연스러움
+    t = re.sub(r"(?<![\d.])(\d+)\s*랩",
+               lambda m: f"{native.get(int(m.group(1))) or sino(m.group(1))} 랩", t)
+    return t
+
+
+# ---------------------------------------------------------------- 쉼 줄이기
+def compact_text(text):
+    """문장 사이 마침표(. ! ?)를 쉼표로 바꾸고 공백을 정리 → 문장 끝마다 길게 쉬지 않게.
+    '16.8초' 같은 소수점은 뒤에 공백이 없어서 그대로 둠. 맨 끝 마침표는 남김."""
+    import re
+    t = re.sub(r"\s+", " ", text).strip()
+    t = re.sub(r"([.!?。])\s+(?=\S)", ", ", t)
+    t = re.sub(r",\s*,", ",", t)
+    return t
+
+
+def trim_silence(audio, sr, threshold=0.008, keep_start_s=0.03, keep_end_s=0.25, pad_end_s=0.35):
+    """앞쪽 무음만 짧게 자르고, 끝은 넉넉히 남긴 뒤 무음을 덧붙임.
+    - 한국어 마지막 글자(예: '~어', '~요')는 소리가 작아서 끝을 바짝 자르면 잘려 들림
+    - Windows 오디오 장치는 재생 끝부분 일부를 흘려버리는 경우가 있어서, 끝에 무음을 붙여 실제 말소리가 잘리지 않게 함"""
+    loud = np.flatnonzero(np.abs(audio) > threshold)
+    if len(loud) == 0:
+        return audio
+    start = max(loud[0] - int(sr * keep_start_s), 0)
+    end = min(loud[-1] + int(sr * keep_end_s), len(audio))
+    pad = np.zeros(int(sr * pad_end_s), dtype=np.float32)
+    return np.concatenate([audio[start:end].astype(np.float32), pad])
+
+
+# ---------------------------------------------------------------- 무전 효과
+def radio_filter(x, sr):
+    """대역 제한(약 300~3400Hz) + 살짝 찌그러짐 + 잡음 → 팀 무전 느낌."""
+    def lowpass(sig, fc):
+        a = np.exp(-2 * np.pi * fc / sr)
+        out = np.empty_like(sig)
+        acc = 0.0
+        for i, v in enumerate(sig):
+            acc = (1 - a) * v + a * acc
+            out[i] = acc
+        return out
+    y = lowpass(x, 3400) - lowpass(x, 300)            # 밴드패스
+    y = np.tanh(y * 4.0) / np.tanh(4.0)                # 살짝 찌그러짐
+    y = y + np.random.normal(0, 0.006, len(y))         # 잡음
+    click = np.sin(2 * np.pi * 1800 * np.arange(int(sr * 0.05)) / sr) * 0.25
+    gap = np.zeros(int(sr * 0.04))
+    return np.concatenate([click, gap, y, gap, click]).astype(np.float32)
+
+
+# ---------------------------------------------------------------- edge-tts
+class EdgeTTS:
+    def __init__(self, voice, rate, volume):
+        import edge_tts  # noqa: F401  (설치 확인)
+        self.voice, self.rate, self.volume = voice, rate, volume
+        self.loop = asyncio.new_event_loop()
+        self.cache = {}       # 같은 문장은 다시 받지 않음 ("박스 박스 박스" 등)
+
+    async def _fetch(self, text):
+        import edge_tts
+        com = edge_tts.Communicate(text, self.voice, rate=self.rate, volume=self.volume,
+                                   connect_timeout=4, receive_timeout=8)
+        data = bytearray()
+        async for chunk in com.stream():
+            if chunk["type"] == "audio":
+                data += chunk["data"]
+        return bytes(data)
+
+    def synth(self, text):
+        """문장 → (소리 배열, 샘플레이트)."""
+        if text in self.cache:
+            return self.cache[text]
+        mp3 = self.loop.run_until_complete(self._fetch(text))
+        if not mp3:
+            raise RuntimeError("음성 데이터를 못 받음")
+        audio = decode_mp3(mp3)
+        if len(self.cache) < 200:
+            self.cache[text] = audio
+        return audio
+
+
+def decode_mp3(data):
+    import io
+    import av
+    with av.open(io.BytesIO(data)) as f:
+        stream = f.streams.audio[0]
+        sr = stream.rate
+        chunks = [fr.to_ndarray() for fr in f.decode(stream)]
+    pcm = np.concatenate(chunks, axis=1)
+    if pcm.dtype != np.float32:
+        pcm = pcm.astype(np.float32) / (32768.0 if np.issubdtype(pcm.dtype, np.integer) else 1.0)
+    return pcm.mean(axis=0), sr
+
+
+def play(audio, sr):
+    import sounddevice as sd
+    sd.play(audio, sr)
+    sd.wait()
+
+
+# ---------------------------------------------------------------- Windows 내장 음성
+class SapiTTS:
+    def __init__(self, rate, volume):
+        import pyttsx3
+        self.engine = pyttsx3.init()
+        for v in self.engine.getProperty("voices"):
+            name = f"{v.id} {v.name}".lower()
+            if "korean" in name or "heami" in name or "ko-kr" in name or "ko_kr" in name:
+                self.engine.setProperty("voice", v.id)
+                break
+        self.engine.setProperty("rate", rate)
+        self.engine.setProperty("volume", volume)
+
+    def say(self, text):
+        self.engine.say(text)
+        self.engine.runAndWait()
+
+
+# ---------------------------------------------------------------- Voice
+class Voice:
+    def __init__(self, cfg=None, enabled=True, on_say=None, rate=None, volume=None):
+        cfg = cfg or {}
+        self.cfg = cfg
+        self.q = queue.Queue()
+        self.enabled = enabled
+        self.muted = False
+        self.on_say = on_say
+        if enabled:
+            threading.Thread(target=self._worker, daemon=True).start()
+
+    def say(self, text, urgent=False):
+        if self.on_say:
+            self.on_say(text)
+        if self.muted and not urgent:
+            print(f"[엔지니어 (음소거)] {text}")
+            return
+        print(f"[엔지니어] {text}")
+        if self.enabled:
+            self.q.put((time.time(), text, urgent))
+
+    def toggle_mute(self):
+        self.muted = not self.muted
+        return self.muted
+
+    def _worker(self):
+        c = self.cfg
+        edge = sapi = None
+        if c.get("tts_engine", "edge") == "edge":
+            try:
+                edge = EdgeTTS(c.get("edge_voice", "ko-KR-InJoonNeural"),
+                               c.get("edge_rate", "+10%"), c.get("edge_volume", "+0%"))
+                print(f"[음성] edge-tts 사용 ({c.get('edge_voice', 'ko-KR-InJoonNeural')})")
+            except Exception as e:
+                print(f"[음성] edge-tts를 못 씀 → Windows 음성 사용: {e}")
+        radio = c.get("radio_effect", False)
+        edge_fail = 0
+        edge_off_until = 0.0
+        compact = c.get("tts_compact", True)
+        while True:
+            t, text, urgent = self.q.get()
+            if not urgent and time.time() - t > 8:      # 너무 오래된 말은 버림
+                continue
+            # 밀려 있는 말은 한 번에 이어서 (말 사이 끊김 줄이기)
+            while not self.q.empty():
+                t2, text2, urgent2 = self.q.get_nowait()
+                if urgent2 or time.time() - t2 <= 8:
+                    text, urgent = f"{text} {text2}", urgent or urgent2
+            text = fix_numbers(text)
+            if compact:
+                text = compact_text(text)
+            if edge is not None and time.time() >= edge_off_until:
+                try:
+                    audio, sr = edge.synth(text)
+                    audio = trim_silence(audio, sr)
+                    if radio:
+                        audio = radio_filter(audio, sr)
+                        audio = np.concatenate([audio, np.zeros(int(sr * 0.3), dtype=np.float32)])
+                    play(audio, sr)
+                    edge_fail = 0
+                    continue
+                except Exception as e:
+                    edge_fail += 1
+                    print(f"[음성] edge-tts 실패 ({e}) → 이번엔 Windows 음성")
+                    if edge_fail >= 3:
+                        print("[음성] 3번 연속 실패 → 1분 동안 Windows 음성만 사용")
+                        edge_off_until = time.time() + 60
+                        edge_fail = 0
+            try:
+                if sapi is None:
+                    sapi = SapiTTS(c.get("voice_rate", 190), c.get("voice_volume", 1.0))
+                sapi.say(text)
+            except Exception as e:
+                print(f"[음성] 오류: {e}")

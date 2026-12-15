@@ -1,0 +1,9 @@
+pyirsdk
+pyttsx3
+keyboard
+sounddevice
+numpy
+faster-whisper
+anthropic
+edge-tts
+openai

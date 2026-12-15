@@ -1,0 +1,61 @@
+{
+  "gemini_api_key": "",
+  "groq_api_key": "",
+  "openrouter_api_key": "",
+  "anthropic_api_key": "",
+  "ai_order": [
+    "groq",
+    "gemini",
+    "openrouter",
+    "claude",
+    "local"
+  ],
+  "local_ai_enabled": false,
+  "gemini_models": [
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3-flash-preview"
+  ],
+  "gemini_reasoning_effort": "none",
+  "ai_fallback": true,
+  "gemini_timeout_s": 10,
+  "ai_ack_after_s": 3.0,
+  "claude_model": "claude-haiku-5-5",
+  "whisper_model": "small",
+  "whisper_device": "cpu",
+  "mic_silence_seconds": 1.2,
+  "mic_max_seconds": 10,
+  "hotkeys": {
+    "ask": "f13",
+    "briefing": "f14",
+    "strategy_push": "f15",
+    "strategy_save": "f16",
+    "mute": "f17"
+  },
+  "pit_loss_s": 60,
+  "refuel_rate_lps": 2.5,
+  "fuel_margin_laps": 0.3,
+  "max_save_pct": 0.1,
+  "risk_weight_s": 20,
+  "tie_seconds": 10,
+  "save_seconds_per_liter_default": 2.0,
+  "tank_l_fallback": 100,
+  "tts_engine": "edge",
+  "edge_voice": "ko-KR-InJoonNeural",
+  "edge_rate": "+10%",
+  "edge_volume": "+0%",
+  "radio_effect": false,
+  "voice_rate": 190,
+  "voice_volume": 1.0,
+  "overlay_x": 60,
+  "overlay_y": 60,
+  "overlay_alpha": 0.88,
+  "overlay_scale": 1.0,
+  "timed_race_buffer_laps": 0.15,
+  "strategy_switch_delay_s": 8,
+  "groq_models": [
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "llama-3.3-70b-versatile"
+  ]
+}

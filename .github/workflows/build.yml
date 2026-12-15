@@ -1,0 +1,75 @@
+name: Build Windows EXE
+
+# v0.1.0 같은 태그를 올리면 EXE를 만들어서 Releases에 올림.
+# Actions 탭에서 "Run workflow"로 직접 돌리면 결과 zip을 Artifacts로만 받을 수 있음.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Version info
+        run: python build/make_version.py
+
+      - name: Build EXE (PyInstaller)
+        run: >
+          pyinstaller --noconfirm --onedir --console
+          --name TRL_Engineer
+          --version-file build/version_info.txt
+          --paths src
+          --add-data "config.example.json;."
+          --hidden-import pyttsx3.drivers
+          --hidden-import pyttsx3.drivers.sapi5
+          --collect-submodules comtypes
+          --collect-all faster_whisper
+          --collect-all ctranslate2
+          --collect-all onnxruntime
+          --collect-all av
+          --collect-all _sounddevice_data
+          --collect-all edge_tts
+          --collect-all irsdk
+          src/main.py
+
+      - name: Smoke test (EXE starts)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist/TRL_Engineer/TRL_Engineer.exe -ArgumentList "--help" -NoNewWindow -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "EXE --help failed: $($p.ExitCode)" }
+
+      - name: Add launchers and docs
+        shell: pwsh
+        run: |
+          Copy-Item dist_extras/* dist/TRL_Engineer/
+          Copy-Item corners.json, config.example.json, README.md, LICENSE.txt dist/TRL_Engineer/
+          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "test-$env:GITHUB_RUN_NUMBER" }
+          Compress-Archive -Path dist/TRL_Engineer -DestinationPath "TRL_Engineer_$ver.zip"
+          echo "ZIP=TRL_Engineer_$ver.zip" >> $env:GITHUB_ENV
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TRL_Engineer
+          path: ${{ env.ZIP }}
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ZIP }}
+          body_path: RELEASE_NOTES.md

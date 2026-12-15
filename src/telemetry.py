@@ -1,0 +1,318 @@
+# -*- coding: utf-8 -*-
+"""iRacing에서 값 읽기 (진짜 iRacing / 시뮬레이션 두 가지)."""
+
+import random
+import re
+import time
+
+DENSITY_KG_PER_L = 0.75   # 연료 밀도 (FuelUsePerHour가 kg/h라서 리터로 바꿀 때 사용)
+
+
+def _parse_track_length_m(text):
+    """'25.38 km' 같은 문자열을 미터로."""
+    if not text:
+        return None
+    m = re.match(r"([\d.]+)\s*(km|mi)", str(text))
+    if not m:
+        return None
+    v = float(m.group(1))
+    return v * (1609.344 if m.group(2) == "mi" else 1000.0)
+
+
+class IRacingReader:
+    """진짜 iRacing에서 읽기 (Windows + iRacing 필요)."""
+
+    def __init__(self):
+        import irsdk
+        self.ir = irsdk.IRSDK()
+        self.connected = False
+        self._meta_update = -1
+        self._meta = {}
+
+    def check_connection(self):
+        if self.connected and not (self.ir.is_initialized and self.ir.is_connected):
+            self.connected = False
+            self.ir.shutdown()
+            self._meta_update = -1
+        elif not self.connected:
+            if self.ir.startup() and self.ir.is_initialized and self.ir.is_connected:
+                self.connected = True
+        return self.connected
+
+    def _get(self, key, default=None):
+        try:
+            v = self.ir[key]
+        except Exception:
+            return default
+        return default if v is None else v
+
+    def meta(self):
+        """세션 정보 (바뀔 때만 다시 읽음)."""
+        upd = self.ir.session_info_update
+        if upd == self._meta_update:
+            return self._meta
+        self._meta_update = upd
+        meta = {"track": None, "car": None, "track_length_m": None, "tank_l": None,
+                "sessions": {}, "sectors": [], "drivers": {}, "player_idx": None}
+        try:
+            w = self.ir["WeekendInfo"] or {}
+            name = w.get("TrackDisplayName") or "?"
+            cfg = w.get("TrackConfigName")
+            meta["track"] = f"{name} - {cfg}" if cfg else name
+            meta["track_length_m"] = _parse_track_length_m(w.get("TrackLength"))
+            di = self.ir["DriverInfo"] or {}
+            idx = di.get("DriverCarIdx")
+            meta["player_idx"] = idx
+            max_l = di.get("DriverCarFuelMaxLtr")
+            max_pct = di.get("DriverCarMaxFuelPct") or 1.0
+            if max_l:
+                meta["tank_l"] = float(max_l) * float(max_pct)
+            for d in di.get("Drivers", []):
+                meta["drivers"][d.get("CarIdx")] = {
+                    "name": d.get("UserName"), "car_number": d.get("CarNumber"),
+                    "class_id": d.get("CarClassID"), "team": d.get("TeamName"),
+                    "class_est_lap": d.get("CarClassEstLapTime"),
+                    "hidden": d.get("CarIsPaceCar") == 1 or d.get("IsSpectator") == 1,
+                    "irating": d.get("IRating"), "lic": d.get("LicString"),
+                    "class_color": d.get("CarClassColor"), "class_short": d.get("CarClassShortName"),
+                }
+                if d.get("CarIdx") == idx:
+                    meta["car"] = d.get("CarScreenName")
+            si = self.ir["SessionInfo"] or {}
+            for s in si.get("Sessions", []):
+                meta["sessions"][s.get("SessionNum")] = s.get("SessionType")
+            sp = self.ir["SplitTimeInfo"] or {}
+            meta["sectors"] = [float(x.get("SectorStartPct", 0)) for x in sp.get("Sectors", [])]
+        except Exception:
+            pass
+        self._meta = meta
+        return meta
+
+    def _cars(self):
+        g = self._get
+        return _cars_from_arrays(g("CarIdxLapDistPct", []), g("CarIdxLap", []), g("CarIdxEstTime", []),
+                                 g("CarIdxOnPitRoad", []), g("CarIdxClassPosition", []),
+                                 g("CarIdxTrackSurface", []),
+                                 g("CarIdxLastLapTime", []), g("CarIdxBestLapTime", []))
+
+    def snapshot(self):
+        ir = self.ir
+        ir.freeze_var_buffer_latest()
+        try:
+            meta = self.meta()
+            session_num = self._get("SessionNum", 0)
+            idx = meta.get("player_idx")
+            f2 = self._get("CarIdxF2Time", []) or []
+            pos = self._get("CarIdxClassPosition", []) or []
+            laps_remain = self._get("SessionLapsRemainEx", 32767)
+            return {
+                "time": time.time(),
+                "driving": bool(self._get("IsOnTrack", False)),
+                "session_type": meta["sessions"].get(session_num, "?"),
+                "fuel": self._get("FuelLevel"),
+                "fuel_use_lps": (self._get("FuelUsePerHour", 0) or 0) / 3600 / DENSITY_KG_PER_L,
+                "throttle": self._get("Throttle", 0.0),
+                "brake": self._get("Brake", 0.0),
+                "speed": self._get("Speed", 0.0),          # m/s
+                "lap": self._get("Lap"),
+                "lap_completed": self._get("LapCompleted"),
+                "lap_dist_pct": self._get("LapDistPct", 0.0),
+                "lap_last_time": self._get("LapLastLapTime"),
+                "lap_best_time": self._get("LapBestLapTime"),
+                "on_pit_road": bool(self._get("OnPitRoad", False)),
+                "position": self._get("PlayerCarPosition"),
+                "class_position": self._get("PlayerCarClassPosition"),
+                "time_remain": self._get("SessionTimeRemain"),
+                "laps_remain": None if laps_remain is None or laps_remain >= 32767 else laps_remain,
+                "gaps": _class_gaps(idx, f2, pos, meta.get("drivers", {})),
+                "cars": self._cars(),
+            }
+        finally:
+            ir.unfreeze_var_buffer_latest()
+
+
+def _cars_from_arrays(pct, lap, est, pit, cpos, surface, last=None, best=None):
+    """차마다 트랙 위 위치(랩 %), 랩 수, 그 위치까지 예상 시간(초), 피트 여부, 클래스 순위,
+    지난 랩타임·베스트 랩타임(초, 없으면 None)."""
+    cars = {}
+    for i, p in enumerate(pct or []):
+        if p is None or p < 0:
+            continue
+        if surface and i < len(surface) and surface[i] == -1:     # 트랙에 없음 (접속만 한 차)
+            continue
+        lt = last[i] if last and i < len(last) else None
+        bt = best[i] if best and i < len(best) else None
+        cars[i] = {"pct": p, "lap": lap[i] if lap else 0, "est": est[i] if est else 0.0,
+                   "pit": bool(pit[i]) if pit else False, "class_pos": cpos[i] if cpos else 0,
+                   "last": lt if lt and lt > 0 else None, "best": bt if bt and bt > 0 else None}
+    return cars
+
+
+def _class_gaps(idx, f2, pos, drivers):
+    """같은 클래스에서 바로 앞차·뒤차와의 간격(초). 레이스 세션에서만 의미 있음."""
+    try:
+        if idx is None or not f2 or not pos:
+            return None
+        my_pos = pos[idx]
+        if my_pos <= 0:
+            return None
+        my_cls = drivers.get(idx, {}).get("class_id")
+        ahead = behind = None
+        for i, p in enumerate(pos):
+            if drivers.get(i, {}).get("class_id") != my_cls:
+                continue
+            if p == my_pos - 1:
+                ahead = {"name": drivers[i]["name"], "gap": round(f2[idx] - f2[i], 1)}
+            elif p == my_pos + 1:
+                behind = {"name": drivers[i]["name"], "gap": round(f2[i] - f2[idx], 1)}
+        return {"ahead": ahead, "behind": behind}
+    except Exception:
+        return None
+
+
+class SimReader:
+    """iRacing 없이 테스트하는 가짜 레이스.
+    노르트슐라이페 컴바인 비슷한 길이(25.4 km), 랩 8분 20초, 3시간 레이스.
+    speed 배속으로 빨리 돌아감 (기본 10배 → 1랩 50초).
+    숫자는 전부 가짜이며 화면·음성·AI 테스트용."""
+
+    TRACK_M = 25378.0
+    LAP_S = 500.0
+    TANK_L = 105.0
+    NATURAL_L_PER_LAP = 4.96       # 아끼지 않을 때 가짜 소모량
+    FULL_RATE_LPS = 0.0115         # 풀스로틀 연료 소모 (가짜)
+    # (리프트 지점 %, 브레이크 끝 %, 진입 속도 m/s, 최저 속도 m/s)
+    ZONES = [(0.035, 0.045, 72, 22), (0.09, 0.097, 60, 30), (0.16, 0.168, 66, 28),
+             (0.23, 0.236, 58, 35), (0.31, 0.318, 70, 24), (0.38, 0.385, 55, 38),
+             (0.45, 0.458, 64, 27), (0.52, 0.527, 61, 33), (0.60, 0.61, 75, 20),
+             (0.68, 0.686, 57, 36), (0.75, 0.758, 68, 25), (0.83, 0.836, 59, 34),
+             (0.905, 0.915, 77, 21), (0.96, 0.966, 62, 30)]
+
+    def __init__(self, speed=10.0, session_type="Race"):
+        self.speed = speed
+        self.session_type = session_type
+        self.t0 = time.time()
+        self.sim_t = 0.0
+        self.last_real = self.t0
+        self.fuel = 105.0
+        self.save_mult = 1.0
+        self.lap_completed = 0
+        self.pct = 0.95                 # 첫 랩은 중간부터
+        self.last_lap_time = None
+        self.lap_start_t = 0.0
+        self.pit_until = None
+        self.pending_pit_fuel = None
+        self.race_s = 3 * 3600.0
+        self.gap_ahead = 3.5
+        self.gap_behind = 2.1
+        # 가짜 상대 차량 15대 (같은 클래스, 속도 조금씩 다름)
+        self.field = [{"idx": i, "pct": random.random(), "lap": random.choice([0, 1]),
+                       "speed": random.uniform(0.985, 1.02), "pit_until": None} for i in range(1, 16)]
+        self.drivers = {0: {"name": "나 (SIM)", "car_number": "7", "class_id": 1, "irating": 2350,
+                            "lic": "A 3.12", "class_color": "0xff7500", "class_est_lap": self.LAP_S,
+                            "hidden": False}}
+        for f in self.field:
+            self.drivers[f["idx"]] = {"name": f"SIM 드라이버 {f['idx']}", "car_number": str(f["idx"] * 7 % 90),
+                                      "class_id": 1, "irating": random.randint(1100, 4300),
+                                      "lic": random.choice(["A", "B", "C"]) + f" {random.uniform(1, 4.99):.2f}",
+                                      "class_color": "0xff7500", "class_est_lap": self.LAP_S, "hidden": False}
+
+    def check_connection(self):
+        return True
+
+    def meta(self):
+        return {"track": "SIM - Nurburgring Combined", "car": "Ferrari 296 GT3 (SIM)",
+                "track_length_m": self.TRACK_M, "tank_l": self.TANK_L,
+                "sectors": [0.0, 0.33, 0.66], "drivers": self.drivers, "player_idx": 0}
+
+    def request_pit(self, add_l):
+        """다음 랩 끝에 피트 (엔진이 피트 랩에 호출)."""
+        self.pending_pit_fuel = add_l
+
+    def set_target(self, target_per_lap):
+        """엔지니어 목표에 맞춰 가짜 드라이버가 연료를 아낌 (조금 덜 아끼는 버릇 포함)."""
+        if target_per_lap:
+            self.save_mult = min(1.0, target_per_lap / self.NATURAL_L_PER_LAP * 0.998)
+
+    def _inputs(self, pct):
+        for lift, brake_end, v_in, v_min in self.ZONES:
+            if lift <= pct < lift + 0.002:
+                return 0.0, 0.0, v_in                   # 코스팅
+            if lift + 0.002 <= pct < brake_end:
+                k = (pct - lift) / (brake_end - lift)
+                return 0.0, 0.9, v_in - (v_in - v_min) * k
+            if brake_end <= pct < brake_end + 0.01:
+                return 0.6, 0.0, v_min + 20 * (pct - brake_end) / 0.01
+        return 1.0, 0.0, 65.0
+
+    def snapshot(self):
+        now = time.time()
+        dt = (now - self.last_real) * self.speed
+        self.last_real = now
+        self.sim_t += dt
+        on_pit = False
+        if self.pit_until is not None:
+            on_pit = True
+            if self.sim_t >= self.pit_until:
+                self.pit_until = None
+            throttle, brake, spd = 0.3, 0.0, 22.0
+        else:
+            throttle, brake, spd = self._inputs(self.pct)
+            self.pct += dt / self.LAP_S * random.uniform(0.98, 1.02)
+            if self.pct >= 1.0:
+                self.pct -= 1.0
+                self.lap_completed += 1
+                self.last_lap_time = self.LAP_S + random.uniform(-3, 3) + (1 - self.save_mult) * 40
+                if self.pending_pit_fuel:
+                    self.fuel = min(self.fuel + self.pending_pit_fuel, self.TANK_L)
+                    self.pit_until = self.sim_t + 65.0
+                    self.pending_pit_fuel = None
+                    on_pit = True
+                self.gap_ahead = max(0.3, self.gap_ahead + random.uniform(-0.6, 0.5))
+                self.gap_behind = max(0.3, self.gap_behind + random.uniform(-0.5, 0.6))
+        for f in self.field:
+            if f["pit_until"] is not None:
+                if self.sim_t >= f["pit_until"]:
+                    f["pit_until"] = None
+                continue
+            f["pct"] += dt / self.LAP_S * f["speed"]
+            if f["pct"] >= 1.0:
+                f["pct"] -= 1.0
+                f["lap"] += 1
+                f["last"] = self.LAP_S / f["speed"] + random.uniform(-2, 2)
+                f["best"] = min(f.get("best") or 9e9, f["last"])
+                if random.random() < 0.05:
+                    f["pit_until"] = self.sim_t + 60
+        rate = self.FULL_RATE_LPS * (0.15 + 0.85 * throttle) * self.save_mult
+        self.fuel = max(self.fuel - rate * dt, 0.0)
+        return {
+            "time": now,
+            "driving": True,
+            "session_type": self.session_type,
+            "fuel": self.fuel,
+            "fuel_use_lps": rate,
+            "throttle": throttle,
+            "brake": brake,
+            "speed": spd,
+            "lap": self.lap_completed + 1,
+            "lap_completed": self.lap_completed,
+            "lap_dist_pct": self.pct,
+            "lap_last_time": self.last_lap_time,
+            "lap_best_time": self.last_lap_time,
+            "on_pit_road": on_pit,
+            "position": 9,
+            "class_position": 4,
+            "time_remain": max(self.race_s - self.sim_t, 0.0),
+            "laps_remain": None,
+            "gaps": None,
+            "cars": self._sim_cars(on_pit),
+        }
+
+    def _sim_cars(self, me_pit):
+        everyone = [(0, self.lap_completed, self.pct, me_pit, self.last_lap_time, self.last_lap_time)] + \
+                   [(f["idx"], f["lap"], f["pct"], f["pit_until"] is not None, f.get("last"), f.get("best"))
+                    for f in self.field]
+        order = sorted(everyone, key=lambda c: -(c[1] + c[2]))
+        return {i: {"pct": p, "lap": lap, "est": p * self.LAP_S, "pit": pit, "class_pos": n,
+                    "last": lt, "best": bt}
+                for n, (i, lap, p, pit, lt, bt) in enumerate(order, 1)}

@@ -1,0 +1,128 @@
+# -*- coding: utf-8 -*-
+"""TRL 레이스 엔지니어 실행 파일.
+
+    python main.py            ← 실제 iRacing
+    python main.py --sim      ← iRacing 없이 가짜 레이스로 테스트 (10배속)
+    python main.py --sim --type   ← 질문을 글자로 입력해서 AI 테스트 (마이크 없이)
+"""
+
+import argparse
+import json
+import os
+import sys
+import threading
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+sys.path.insert(0, str(BASE))
+
+from paths import APP_DIR, ensure_config   # noqa: E402
+from engine import Engine          # noqa: E402
+from voice import Voice            # noqa: E402
+
+
+def load_config():
+    cfg = json.loads(ensure_config().read_text(encoding="utf-8-sig"))
+    if not cfg.get("anthropic_api_key"):
+        cfg["anthropic_api_key"] = os.environ.get("ANTHROPIC_API_KEY", "")
+    return cfg
+
+
+def setup_hotkeys(cfg, engine, ai, voice):
+    try:
+        import keyboard
+    except Exception as e:
+        print(f"[단축키] keyboard 모듈 없음: {e}")
+        return
+    hk = cfg["hotkeys"]
+    actions = {
+        "ask": ai.on_ask_button if ai else (lambda: voice.say("AI가 꺼져 있어.")),
+        "briefing": engine.briefing,
+        "strategy_push": lambda: engine.set_strategy("push"),
+        "strategy_save": lambda: engine.set_strategy("save"),
+        "mute": lambda: print("[음성] 음소거" if voice.toggle_mute() else "[음성] 켬"),
+    }
+    for name, fn in actions.items():
+        key = hk.get(name)
+        if key:
+            keyboard.add_hotkey(key, lambda f=fn: threading.Thread(target=f, daemon=True).start())
+    print("[단축키] " + ", ".join(f"{k}={v}" for k, v in hk.items()))
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):      # 한글이 안 찍히는 콘솔에서도 멈추지 않게
+        try:
+            stream.reconfigure(errors="replace")
+        except Exception:
+            pass
+    p = argparse.ArgumentParser(description="TRL Race Engineer KR")
+    p.add_argument("--sim", action="store_true", help="iRacing 없이 가짜 레이스")
+    p.add_argument("--speed", type=float, default=10.0, help="시뮬레이션 배속")
+    p.add_argument("--no-voice", action="store_true")
+    p.add_argument("--no-ai", action="store_true")
+    p.add_argument("--type", action="store_true", help="콘솔에 질문을 글자로 입력")
+    p.add_argument("--voice-preview", action="store_true", help="한국어 목소리 미리 듣기")
+    p.add_argument("--setup", action="store_true", help="AI 키 설정 창 열기")
+    args = p.parse_args()
+    from credits import BANNER
+    print(BANNER)
+    print(f"폴더: {APP_DIR}")
+    if args.voice_preview:
+        import voice_preview
+        voice_preview.main()
+        return
+    if args.setup:
+        from setup_wizard import SetupWizard
+        SetupWizard().run()
+        return
+
+    cfg = load_config()
+    # 처음 실행: AI 키가 하나도 없으면 설정 창을 한 번 띄움 ("나중에 하기"를 누르면 다음부터는 안 뜸)
+    if not cfg.get("setup_shown"):
+        try:
+            from setup_wizard import SetupWizard, has_any_key
+            if not has_any_key(cfg):
+                SetupWizard(first_run=True).run()
+            cfg_path = ensure_config()
+            data = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+            data["setup_shown"] = True
+            cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            cfg = load_config()
+        except Exception as e:
+            print(f"[설정] 설정 창을 열 수 없음: {e}")
+    voice = Voice(cfg, enabled=not args.no_voice)
+
+    if args.sim:
+        from telemetry import SimReader
+        reader = SimReader(speed=args.speed)
+        print(f"[시뮬레이션] 가짜 레이스 {args.speed:g}배속 (숫자는 테스트용)")
+    else:
+        from telemetry import IRacingReader
+        reader = IRacingReader()
+
+    engine = Engine(reader, cfg, voice)
+    threading.Thread(target=engine.run, daemon=True).start()
+
+    ai = None
+    if not args.no_ai:
+        from ai_engineer import AIEngineer
+        ai = AIEngineer(engine, voice, cfg)
+        if not args.type:
+            ai.start_voice_input()       # 음성인식 모델 미리 불러오기
+
+    setup_hotkeys(cfg, engine, ai, voice)
+
+    if args.type and ai:
+        def console():
+            print("질문을 입력하고 엔터 (예: 전략 뭐 할까? / 어디서 아껴? / 앞차랑 몇 초야?)")
+            for line in sys.stdin:
+                if line.strip():
+                    ai.ask_text(line.strip())
+        threading.Thread(target=console, daemon=True).start()
+
+    from overlay import Overlay
+    Overlay(engine, voice, cfg, on_quit=lambda: os._exit(0)).run()
+
+
+if __name__ == "__main__":
+    main()

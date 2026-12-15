@@ -1,0 +1,10 @@
+# 개인 설정 (API 키가 들어 있음) — 절대 올리지 않기
+config.json
+# 주행 기록, 창 위치
+data/
+# 빌드 결과
+dist/
+build/version_info.txt
+*.spec
+__pycache__/
+*.pyc
