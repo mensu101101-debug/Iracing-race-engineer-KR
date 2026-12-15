@@ -1,3 +1,26 @@
+## iRacing Race Engineer KR v0.3.0
+
+제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo
+
+### 새로 들어간 것: OBS 셋업 가림막
+- iRacing 가라지(셋업) 화면이 열리면 **OBS 녹화·방송에만** 가림막이 떠요. 내 모니터에는 셋업이 그대로 보여요
+- 설정 창에 **셋업 가림막** 탭: 언제 보일지(자동/항상/끄기), 이미지 고르기, 크기·위치, 뒤 배경(색·불투명도), 미리보기, OBS 주소 복사, 5초 테스트
+- 내 이미지를 넣어도 비율이 그대로라 찌그러지지 않아요
+- F18(바꿀 수 있음) 또는 연료 창 오른쪽 클릭으로 직접 켜기/끄기
+
+### OBS에 한 번만 넣기
+1. OBS → 소스 + → 브라우저
+2. URL `http://127.0.0.1:8790/cover`, 너비·높이 = OBS 캔버스 크기 (보통 1920 × 1080)
+3. 소스 목록 맨 위로
+4. 설정 창 → 셋업 가림막 → 테스트 (5초 보이기)
+
+### v0.2.0에서 올 때
+알림 창에서 "지금 업데이트"를 누르면 끝이에요. 키·설정·주행 기록은 그대로예요.
+
+버그 제보: Discord @chiyokokutsuki
+
+---
+
 ## iRacing Race Engineer KR v0.2.0
 
 제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo

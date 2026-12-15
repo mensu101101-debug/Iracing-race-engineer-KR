@@ -30,7 +30,8 @@
     "briefing": "f14",
     "strategy_push": "f15",
     "strategy_save": "f16",
-    "mute": "f17"
+    "mute": "f17",
+    "cover_toggle": "f18"
   },
   "pit_loss_s": 60,
   "refuel_rate_lps": 2.5,
@@ -57,5 +58,17 @@
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
     "llama-3.3-70b-versatile"
-  ]
+  ],
+  "cover_enabled": true,
+  "cover_mode": "auto",
+  "cover_port": 8790,
+  "cover_image": "",
+  "cover_x": 50,
+  "cover_y": 50,
+  "cover_size": 70,
+  "cover_bg": true,
+  "cover_bg_color": "#111111",
+  "cover_bg_opacity": 100,
+  "cover_fade_ms": 150,
+  "check_updates": true
 }

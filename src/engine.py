@@ -37,6 +37,8 @@ class Engine:
         self.last_said = ""
         self._called = set()         # 이미 한 알림 (중복 방지)
         self.live = None             # 실시간 간격 (Relative 방식)
+        self.cover_force = None      # 가림막 수동 켜기/끄기 (가라지 상태가 바뀌면 자동으로 풀림)
+        self._last_garage = None
         self._gap_hist = []          # (시각, 앞차 간격, 뒤차 간격) → 줄고 있는지 판단
         self._car_hist = {}          # 차 번호(idx)별 (시각, 트랙 위 간격) → 트랙 앞/뒤차 간격 변화
         self._fuel_ok_counter = 0
@@ -270,6 +272,29 @@ class Engine:
                 out[f"{name}_change_s"] = round(h[-1][1] - old[1], 2)
                 out[f"{name}_over_seconds"] = round(h[-1][0] - old[0])
         return out or None
+
+    # ------------------------------------------------------- 셋업 가림막
+    def cover_show(self):
+        """OBS 가림막을 지금 보여야 하는지."""
+        c = self.cfg
+        with self.lock:
+            s, connected = self.state, self.connected
+        garage = bool(connected and s and s.get("garage"))
+        if garage != self._last_garage:           # 셋업 화면이 열리거나 닫히면 수동 설정은 풀림
+            self._last_garage = garage
+            self.cover_force = None
+        if self.cover_force is not None:
+            return self.cover_force
+        if not c.get("cover_enabled", True):
+            return False
+        mode = c.get("cover_mode", "auto")
+        return True if mode == "always" else (garage if mode == "auto" else False)
+
+    def toggle_cover(self):
+        """단축키·메뉴로 가림막 직접 켜기/끄기 (셋업 화면이 열리거나 닫히면 다시 자동으로)."""
+        self.cover_force = not self.cover_show()
+        print(f"[가림막] 수동 {'켬' if self.cover_force else '끔'}")
+        return self.cover_force
 
     # ------------------------------------------------------- AI용 요약
     def context(self):

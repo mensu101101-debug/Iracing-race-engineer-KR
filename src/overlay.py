@@ -93,12 +93,15 @@ class Overlay:
         self.menu.add_separator()
         self.menu.add_command(label="Relative 창 보이기/숨기기", command=lambda: self.relative.toggle())
         self.menu.add_command(label="음성 끄기/켜기", command=voice.toggle_mute)
+        self.menu.add_command(label="셋업 가림막 켜기/끄기 (OBS)",
+                              command=lambda: self.on_toggle_cover and self.on_toggle_cover())
         self.menu.add_separator()
         self.menu.add_command(label="설정 (AI 키 · 단축키 · 소리 · 마이크)",
                               command=lambda: self.on_settings and self.on_settings())
         self.menu.add_command(label="업데이트 확인", command=lambda: self.on_check_update and self.on_check_update())
         self.menu.add_command(label="종료", command=self.quit)
         self.on_settings = None
+        self.on_toggle_cover = None
         self.on_check_update = None
         self._drag = (0, 0)
         from relative_window import RelativeWindow

@@ -44,6 +44,7 @@ HOTKEYS = [
     ("strategy_push", "전략: 풀푸시", ""),
     ("strategy_save", "전략: 세이브", "피트 1회 줄이기"),
     ("mute", "음성 끄기/켜기", ""),
+    ("cover_toggle", "셋업 가림막", "OBS 가림막 직접 켜기/끄기"),
 ]
 FKEYS = [f"f{i}" for i in range(13, 25)]
 DEFAULT_VOICES = ["ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural", "ko-KR-SunHiNeural"]
@@ -70,10 +71,11 @@ def _pct(text, default):
 
 
 class SetupWizard:
-    def __init__(self, master=None, first_run=False, tab=None, voice=None, on_saved=None):
+    def __init__(self, master=None, first_run=False, tab=None, voice=None, on_saved=None, on_cover_test=None):
         self.path = ensure_config()
         self.cfg = json.loads(self.path.read_text(encoding="utf-8-sig"))
         self.voice, self.on_saved, self.first_run = voice, on_saved, first_run
+        self.on_cover_test = on_cover_test
         self.saved = False
         self.root = tk.Toplevel(master) if master else tk.Tk()
         r = self.root
@@ -93,7 +95,8 @@ class SetupWizard:
         self.nb.pack(fill="both", padx=16, pady=10)
         self.tabs = {}
         for key, title, build in (("ai", "  AI 키  ", self._tab_ai), ("hotkey", "  단축키  ", self._tab_hotkeys),
-                                  ("sound", "  소리  ", self._tab_sound), ("mic", "  마이크  ", self._tab_mic)):
+                                  ("sound", "  소리  ", self._tab_sound), ("mic", "  마이크  ", self._tab_mic),
+                                  ("cover", "  셋업 가림막  ", self._tab_cover)):
             f = tk.Frame(self.nb, bg=BG, padx=6, pady=8)
             self.nb.add(f, text=title)
             self.tabs[key] = f
@@ -220,7 +223,7 @@ class SetupWizard:
         for r, (key, title, sub) in enumerate(HOTKEYS):
             tk.Label(box, text=title, fg=FG, bg=PANEL, font=self.F(10, "bold"), width=14, anchor="w").grid(
                 row=r, column=0, sticky="w", pady=4)
-            cur = hk.get(key, "")
+            cur = hk.get(key, {"cover_toggle": "f18"}.get(key, ""))
             values = FKEYS + ([cur] if cur and cur not in FKEYS else [])
             cb, var = self._combo(box, values, cur, width=16)
             cb.configure(state="normal")          # 직접 입력도 가능 (예: ctrl+alt+1)
@@ -372,6 +375,195 @@ class SetupWizard:
                 self.root.after(0, lambda: self.mic_status.config(text=f"마이크를 열 수 없어요: {str(e)[:80]}", fg=BAD))
         threading.Thread(target=run, daemon=True).start()
 
+    # ---------------------------------------------------------------- 셋업 가림막
+    def _tab_cover(self, f):
+        from cover import DEFAULTS, cfg_get
+        c = self.cfg
+        g = lambda k: cfg_get(c, k)
+        port = g("cover_port")
+        self.cover_url = f"http://127.0.0.1:{port}/cover"
+
+        box = self._box(f, "OBS에 한 번만 넣기", "OBS → 소스 + → 브라우저 → 아래 주소, 너비·높이는 OBS 캔버스 크기(예: 1920×1080). "
+                                              "소스 목록 맨 위에 두면 셋업 화면이 열릴 때만 녹화·방송에 가림막이 나와요. "
+                                              "내 모니터에는 안 보여요.")
+        url = tk.Entry(box, width=40, font=("Consolas", 10), bg="#0E0E0E", fg=ORANGE, relief="flat")
+        url.insert(0, self.cover_url)
+        url.configure(state="readonly", readonlybackground="#0E0E0E")
+        url.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0), ipady=3)
+        self._btn(box, "주소 복사", self._copy_cover_url).grid(row=2, column=2, padx=6, pady=(6, 0))
+        self._btn(box, "테스트 (5초 보이기)", self._cover_test, main=True).grid(row=2, column=3, pady=(6, 0))
+        self.cover_status = tk.Label(box, text="", fg=DIM, bg=PANEL, font=self.F(9))
+        self.cover_status.grid(row=3, column=0, columnspan=4, sticky="w")
+
+        main = tk.Frame(f, bg=BG)
+        main.pack(fill="x", pady=4)
+        left = tk.Frame(main, bg=PANEL, padx=12, pady=10)
+        left.pack(side="left", fill="y")
+        right = tk.Frame(main, bg=PANEL, padx=12, pady=10)
+        right.pack(side="left", fill="both", expand=True, padx=(8, 0))
+
+        tk.Label(left, text="언제 보일까", fg=FG, bg=PANEL, font=self.F(10, "bold")).pack(anchor="w")
+        self.cover_mode = tk.StringVar(value=g("cover_mode"))
+        for val, text in (("auto", "셋업(가라지) 화면이 열릴 때 자동"), ("always", "항상 보이기"), ("off", "끄기")):
+            tk.Radiobutton(left, text=text, value=val, variable=self.cover_mode, bg=PANEL, fg=FG,
+                           selectcolor="#0E0E0E", activebackground=PANEL, activeforeground=FG,
+                           highlightthickness=0, font=self.F(9), command=self._cover_preview).pack(anchor="w")
+        tk.Label(left, text="단축키(기본 F18)로 언제든 직접 켜고 끌 수 있어요", fg=DIM, bg=PANEL,
+                 font=self.F(8), wraplength=230, justify="left").pack(anchor="w", pady=(2, 8))
+
+        tk.Label(left, text="이미지", fg=FG, bg=PANEL, font=self.F(10, "bold")).pack(anchor="w")
+        row = tk.Frame(left, bg=PANEL)
+        row.pack(anchor="w", pady=2)
+        self._btn(row, "이미지 고르기...", self._cover_pick, main=True).pack(side="left")
+        self._btn(row, "기본 이미지", self._cover_default).pack(side="left", padx=6)
+        self.cover_img_label = tk.Label(left, text="", fg=DIM, bg=PANEL, font=self.F(8), wraplength=230,
+                                        justify="left")
+        self.cover_img_label.pack(anchor="w")
+        self.cover_image = g("cover_image")
+
+        def slider(parent, text, frm, to, val, unit):
+            tk.Label(parent, text=text, fg=FG, bg=PANEL, font=self.F(9)).pack(anchor="w", pady=(6, 0))
+            sc = tk.Scale(parent, from_=frm, to=to, orient="horizontal", length=230, bg=PANEL, fg=FG,
+                          troughcolor="#0E0E0E", highlightthickness=0, font=self.F(8),
+                          command=lambda _v: self._cover_preview())
+            sc.set(val)
+            sc.pack(anchor="w")
+            return sc
+        self.cover_size = slider(left, "크기 (화면의 %) — 비율은 그대로 유지", 10, 100, g("cover_size"), "%")
+        self.cover_x = slider(left, "가로 위치 (0 = 왼쪽, 100 = 오른쪽)", 0, 100, g("cover_x"), "%")
+        self.cover_y = slider(left, "세로 위치 (0 = 위, 100 = 아래)", 0, 100, g("cover_y"), "%")
+
+        self.cover_bg = tk.BooleanVar(value=bool(g("cover_bg")))
+        tk.Checkbutton(left, text="이미지 뒤를 화면 전체 배경으로 덮기", variable=self.cover_bg, bg=PANEL, fg=FG,
+                       selectcolor="#0E0E0E", activebackground=PANEL, activeforeground=FG, font=self.F(9),
+                       command=self._cover_preview).pack(anchor="w", pady=(8, 0))
+        row = tk.Frame(left, bg=PANEL)
+        row.pack(anchor="w")
+        self.cover_bg_color = g("cover_bg_color")
+        self.cover_color_btn = tk.Button(row, text="배경색", command=self._cover_color, relief="flat",
+                                         bg=self.cover_bg_color, fg="white", font=self.F(9), width=8)
+        self.cover_color_btn.pack(side="left")
+        self.cover_bg_op = tk.Scale(row, from_=10, to=100, orient="horizontal", length=140, bg=PANEL, fg=FG,
+                                    troughcolor="#0E0E0E", highlightthickness=0, font=self.F(8),
+                                    label="불투명도 %", command=lambda _v: self._cover_preview())
+        self.cover_bg_op.set(g("cover_bg_opacity"))
+        self.cover_bg_op.pack(side="left", padx=6)
+
+        tk.Label(right, text="미리보기 (녹화 화면 16:9)", fg=FG, bg=PANEL, font=self.F(10, "bold")).pack(anchor="w")
+        self.pv_w, self.pv_h = 384, 216
+        self.pv = tk.Canvas(right, width=self.pv_w, height=self.pv_h, bg="#2B4C6F", highlightthickness=1,
+                            highlightbackground="#555555")
+        self.pv.pack(pady=6)
+        tk.Label(right, text="파란 바탕 = 원래 게임 화면 (셋업). 가림막이 덮는 부분을 확인하세요.",
+                 fg=DIM, bg=PANEL, font=self.F(8), wraplength=380, justify="left").pack(anchor="w")
+        self._pv_cache = None
+        self._cover_label()
+        self.root.after(100, self._cover_preview)
+
+    def _cover_settings(self):
+        if not hasattr(self, "cover_mode"):
+            return {}
+        return {
+            "cover_mode": self.cover_mode.get(), "cover_image": self.cover_image,
+            "cover_size": int(self.cover_size.get()), "cover_x": int(self.cover_x.get()),
+            "cover_y": int(self.cover_y.get()), "cover_bg": bool(self.cover_bg.get()),
+            "cover_bg_color": self.cover_bg_color, "cover_bg_opacity": int(self.cover_bg_op.get()),
+        }
+
+    def _cover_label(self):
+        from pathlib import Path
+        name = Path(self.cover_image).name if self.cover_image else "기본 이미지 (SETUP HIDDEN)"
+        self.cover_img_label.config(text=f"지금: {name}")
+
+    def _cover_pick(self):
+        import shutil
+        from tkinter import filedialog
+        from paths import APP_DIR, DATA_DIR
+        p = filedialog.askopenfilename(parent=self.root, title="가림막 이미지 고르기",
+                                       filetypes=[("이미지", "*.png *.jpg *.jpeg *.gif *.webp *.bmp"), ("모든 파일", "*.*")])
+        if not p:
+            return
+        # 원본을 옮기거나 지워도 계속 쓸 수 있게 프로그램 폴더 안으로 복사
+        from pathlib import Path
+        src = Path(p)
+        dst_dir = DATA_DIR / "cover"
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        dst = dst_dir / f"cover_image{src.suffix.lower()}"
+        for old in dst_dir.glob("cover_image.*"):
+            if old != dst:
+                old.unlink(missing_ok=True)
+        shutil.copy(src, dst)
+        self.cover_image = str(dst.relative_to(APP_DIR)) if dst.is_relative_to(APP_DIR) else str(dst)
+        self._pv_cache = None
+        self._cover_label()
+        self._cover_preview()
+
+    def _cover_default(self):
+        self.cover_image = ""
+        self._pv_cache = None
+        self._cover_label()
+        self._cover_preview()
+
+    def _cover_color(self):
+        from tkinter import colorchooser
+        col = colorchooser.askcolor(color=self.cover_bg_color, parent=self.root, title="배경색")[1]
+        if col:
+            self.cover_bg_color = col
+            self.cover_color_btn.config(bg=col)
+            self._cover_preview()
+
+    def _cover_preview(self):
+        """미리보기 캔버스에 실제와 같은 계산으로 그림 (비율 유지, 칸 안에 맞춤)."""
+        if not hasattr(self, "pv"):
+            return
+        from cover import image_path
+        cv, W, H = self.pv, self.pv_w, self.pv_h
+        cv.delete("all")
+        # 원래 게임 화면 흉내 (셋업 표 모양)
+        for i in range(6):
+            cv.create_rectangle(20, 30 + i * 28, W - 20, 50 + i * 28, fill="#3C6A99", outline="")
+        cv.create_text(W / 2, 14, text="GARAGE · SETUP", fill="#BFD4EA", font=(FONT, 8, "bold"))
+        st = self._cover_settings()
+        if st["cover_mode"] == "off":
+            cv.create_text(W / 2, H / 2, text="가림막 꺼짐", fill="white", font=(FONT, 12, "bold"))
+            return
+        if st["cover_bg"]:
+            # 불투명도는 stipple로 흉내 (100%면 꽉 채움)
+            op = st["cover_bg_opacity"]
+            stip = "" if op >= 90 else ("gray75" if op >= 60 else ("gray50" if op >= 35 else "gray25"))
+            cv.create_rectangle(0, 0, W, H, fill=st["cover_bg_color"], outline="", stipple=stip)
+        try:
+            from PIL import Image, ImageTk
+            cfg = dict(self.cfg, **st)
+            p = image_path(cfg)
+            if self._pv_cache is None or self._pv_cache[0] != str(p):
+                self._pv_cache = (str(p), Image.open(p).convert("RGBA"))
+            im = self._pv_cache[1]
+            bw, bh = W * st["cover_size"] / 100, H * st["cover_size"] / 100      # 이미지가 들어갈 칸
+            k = min(bw / im.width, bh / im.height)                              # 비율 유지
+            w, h = max(1, int(im.width * k)), max(1, int(im.height * k))
+            cx, cy = W * st["cover_x"] / 100, H * st["cover_y"] / 100
+            self._pv_img = ImageTk.PhotoImage(im.resize((w, h), Image.LANCZOS))
+            cv.create_image(cx, cy, image=self._pv_img)
+            cv.create_rectangle(cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2, outline=ORANGE, dash=(3, 3))
+        except Exception as e:
+            cv.create_text(W / 2, H / 2, text=f"이미지를 열 수 없어요\n{str(e)[:40]}", fill="white", font=(FONT, 9))
+
+    def _copy_cover_url(self):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(self.cover_url)
+        self.cover_status.config(text="복사했어요. OBS 브라우저 소스 URL 칸에 붙여넣으세요.", fg=GOOD)
+
+    def _cover_test(self):
+        if self.on_cover_test is None:
+            self.cover_status.config(text="프로그램이 실행 중일 때 연료 창 오른쪽 클릭 → 설정에서 테스트할 수 있어요.", fg=BAD)
+            return
+        # 지금 고친 위치·크기를 먼저 반영해서 보여줌 (저장은 따로)
+        if self.on_saved:
+            self.on_saved(dict(self.cfg, **self._cover_settings()))
+        self.on_cover_test(5)
+        self.cover_status.config(text="5초 동안 OBS에 가림막이 보여요. OBS 화면을 확인하세요.", fg=GOOD)
+
     # ---------------------------------------------------------------- 저장
     def save(self):
         for k, e in self.entries.items():
@@ -391,6 +583,7 @@ class SetupWizard:
         self.cfg.update(self._sound_settings())
         self.cfg["audio_input_device"] = self.in_var.get()
         self.cfg["whisper_model"] = "medium" if self.whisper_var.get().startswith("medium") else "small"
+        self.cfg.update(self._cover_settings())
         self.path.write_text(json.dumps(self.cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         self.saved = True
         if self.on_saved:

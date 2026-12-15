@@ -7,3 +7,4 @@ faster-whisper
 anthropic
 edge-tts
 openai
+pillow

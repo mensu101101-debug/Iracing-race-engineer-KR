@@ -108,6 +108,8 @@ class IRacingReader:
             return {
                 "time": time.time(),
                 "driving": bool(self._get("IsOnTrack", False)),
+                # 가라지(셋업) 화면이 열려 있는지 → 셋업 가림막
+                "garage": bool(self._get("IsGarageVisible", False)) or bool(self._get("IsInGarage", False)),
                 "session_type": meta["sessions"].get(session_num, "?"),
                 "fuel": self._get("FuelLevel"),
                 "fuel_use_lps": (self._get("FuelUsePerHour", 0) or 0) / 3600 / DENSITY_KG_PER_L,
@@ -288,6 +290,7 @@ class SimReader:
         return {
             "time": now,
             "driving": True,
+            "garage": False,
             "session_type": self.session_type,
             "fuel": self.fuel,
             "fuel_use_lps": rate,

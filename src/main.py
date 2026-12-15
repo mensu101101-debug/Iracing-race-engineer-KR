@@ -39,13 +39,16 @@ def setup_hotkeys(cfg, engine, ai, voice):
         keyboard.unhook_all_hotkeys()
     except Exception:
         pass
-    hk = cfg["hotkeys"]
+    defaults = {"ask": "f13", "briefing": "f14", "strategy_push": "f15", "strategy_save": "f16",
+                "mute": "f17", "cover_toggle": "f18"}
+    hk = dict(defaults, **(cfg.get("hotkeys") or {}))      # 예전 config에 없는 키는 기본값으로
     actions = {
         "ask": ai.on_ask_button if ai else (lambda: voice.say("AI가 꺼져 있어.")),
         "briefing": engine.briefing,
         "strategy_push": lambda: engine.set_strategy("push"),
         "strategy_save": lambda: engine.set_strategy("save"),
         "mute": lambda: print("[음성] 음소거" if voice.toggle_mute() else "[음성] 켬"),
+        "cover_toggle": engine.toggle_cover,
     }
     for name, fn in actions.items():
         key = hk.get(name)
@@ -139,12 +142,24 @@ def main():
                 print("[설정] 음성인식 정확도는 프로그램을 다시 켜면 바뀌어")
         print("[설정] 적용 완료")
 
+    # OBS 셋업 가림막 (브라우저 소스용 작은 웹서버)
+    cover_server = None
+    if cfg.get("cover_enabled", True):
+        from cover import CoverServer
+        cover_server = CoverServer(cfg, engine.cover_show)
+        cover_server.start()
+
     from overlay import Overlay
     ov = Overlay(engine, voice, cfg, on_quit=lambda: os._exit(0))
+    ov.on_toggle_cover = engine.toggle_cover
 
     def open_settings(tab=None):
         from setup_wizard import SetupWizard
-        SetupWizard(master=ov.root, tab=tab, voice=voice, on_saved=apply_settings)
+        def cover_test(seconds=5):
+            engine.cover_force = True
+            ov.root.after(seconds * 1000, lambda: setattr(engine, "cover_force", None))
+        SetupWizard(master=ov.root, tab=tab, voice=voice, on_saved=apply_settings,
+                    on_cover_test=cover_test if cover_server else None)
 
     def check_update(manual=False):
         import updater
