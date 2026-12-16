@@ -28,8 +28,17 @@ def grab(name):
     w.root.update()
     x, y = w.root.winfo_rootx(), w.root.winfo_rooty()
     ww, hh = w.root.winfo_width(), w.root.winfo_height()
-    ImageGrab.grab(bbox=(max(0, x - 10), max(0, y - 40), x + ww + 10, y + hh + 10)).save(f"shots/{name}.png")
-    print("shot", name, ww, hh)
+    img = ImageGrab.grab(bbox=(max(0, x - 10), max(0, y - 40), x + ww + 10, y + hh + 10))
+    img.save(f"shots/{name}.png")
+    # 로그로 사진 내보내기 (작은 JPEG → base64). 빈칸 비율도 같이
+    import base64
+    import io
+    px = img.convert("RGB").resize((img.width // 4, img.height // 4)).getdata()
+    blank = sum(1 for p in px if max(p) < 40) / max(1, len(px))
+    buf = io.BytesIO()
+    img.convert("RGB").resize((img.width * 3 // 4, img.height * 3 // 4)).save(buf, "JPEG", quality=60)
+    print("shot", name, ww, hh, f"dark={blank:.2f}")
+    print(f"IMG-BEGIN {name} " + base64.b64encode(buf.getvalue()).decode() + " IMG-END")
 
 
 def run(i=0):
