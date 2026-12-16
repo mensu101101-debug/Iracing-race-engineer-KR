@@ -362,11 +362,11 @@ class Engine:
             "position": s.get("position"), "class_position": s.get("class_position"),
             "time_remain_min": round((s.get("time_remain") or 0) / 60, 1),
             "fuel_l": round(s["fuel"], 2) if s.get("fuel") is not None else None,
-            "live_gaps": v["live"],          # 실시간(Relative 방식) 간격. gap_s = 초, laps = 몇 랩 앞(+)/뒤(-)
+            "live_gaps": self._live_with_pace(v["live"], meta),   # 실시간 간격 + 각 차 페이스(avg5_s)
             "gap_trend": v["gap_trend"],     # 같은 클래스 앞/뒤차: 최근 30초 간격 변화. 음수 = 좁혀지는 중
             "track_trend": v["track_trend"],  # 트랙 위 바로 앞/뒤 차: 최근 30초 간격 변화
-            "my_last_lap_s": round(s["lap_last_time"], 2) if s.get("lap_last_time") else None,
-            "my_best_lap_s": round(s["lap_best_time"], 2) if s.get("lap_best_time") else None,
+            "my_pace": self.my_pace(s, meta) if v["source"] == "local" else None,   # 나 = 드라이버
+            "_field_pace": self.field_pace(meta),     # 빠른 대답용 (AI에겐 안 보냄)
             "fuel_per_lap": {k: (round(v, 3) if isinstance(v, float) else v)
                              for k, v in avgs.items() if k in ("avg", "last5", "quali", "push", "valid_count", "avg_source")},
             "avg_lap_time": fmt_lap_time(self.fuel.lap_time_avg()),
@@ -419,6 +419,61 @@ class Engine:
         else:
             ctx["strategy_unavailable_reason"] = res.get("reason")
         return ctx
+
+    # ------------------------------------------------------- 다른 차 페이스
+    def _live_with_pace(self, live, meta):
+        """간격 정보의 각 차에 최근 5랩 평균(avg5_s)을 붙임 (원본은 안 바꿈)."""
+        if not live:
+            return live
+        import copy
+        live = copy.deepcopy(live)
+
+        def add(c):
+            if isinstance(c, dict) and c.get("idx") is not None:
+                p = self.lapstats.car_pace(c["idx"])
+                if p:
+                    c["avg5_s"] = p["avg5_s"]
+                    c["best_lap_s"] = min(x for x in (c.get("best_lap_s"), p["best_s"]) if x) if (
+                        c.get("best_lap_s") or p["best_s"]) else None
+        for k, val in live.items():
+            if isinstance(val, list):
+                for c in val:
+                    add(c)
+            else:
+                add(val)
+        return live
+
+    def my_pace(self, s, meta):
+        """나(드라이버)의 페이스 — 다른 차와 섞이지 않게 따로."""
+        me = meta.get("player_idx")
+        p = self.lapstats.car_pace(me) if me is not None else None
+        laps = [l for l in self.fuel.laps if l.get("valid") and l.get("lap_time")]
+        own = [l["lap_time"] for l in laps[-5:]]
+        out = {"last_s": s.get("lap_last_time") if (s.get("lap_last_time") or 0) > 0 else None,
+               "best_s": s.get("lap_best_time") if (s.get("lap_best_time") or 0) > 0 else None,
+               "avg5_s": round(sum(own) / len(own), 3) if own else (p or {}).get("avg5_s")}
+        if p:
+            out["last_s"] = out["last_s"] or p["last_s"]
+            out["best_s"] = out["best_s"] or p["best_s"]
+        cands = [x for x in [out["best_s"]] + own + ([p["best_s"]] if p else []) if x]
+        if cands:
+            out["best_s"] = min(cands)                     # 베스트는 내가 본 랩 중 가장 빠른 것
+        return {k: (round(v, 3) if isinstance(v, float) else v) for k, v in out.items()}
+
+    def field_pace(self, meta):
+        """모든 차 페이스 (번호로 물어볼 때 — 빠른 대답용, AI에겐 안 보냄)."""
+        drivers = meta.get("drivers") or {}
+        me = meta.get("player_idx")
+        out = []
+        for i, d in drivers.items():
+            if d.get("hidden") or i == me:
+                continue
+            p = self.lapstats.car_pace(i)
+            if not p:
+                continue
+            out.append(dict(p, idx=i, name=d.get("name"), num=str(d.get("car_number") or ""),
+                            cls=d.get("class_short")))
+        return out
 
     # ------------------------------------------------------- 평균 랩타임 · 결과 저장
     def _track_laps(self, s, meta):

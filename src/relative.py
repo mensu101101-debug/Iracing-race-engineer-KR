@@ -80,7 +80,8 @@ def live_gaps(s, meta, n_track=3):
         near, laps = _pair(cars, me, i, lap_time)
         total = near + laps * lap_time                           # 선두가 몇 초 앞인지 (대략)
         d = drivers.get(i, {})
-        return {"name": d.get("name"), "car_number": d.get("car_number"), "is_me": False,
+        return {"name": d.get("name"), "car_number": d.get("car_number"), "is_me": False, "idx": i,
+                "last_lap_s": cars[i].get("last"), "best_lap_s": cars[i].get("best"),
                 "laps_down": max(0, int(prog_diff // 1)),          # 선두에게 몇 번 따라잡혔나 = 몇 랩 다운
                 "behind_laps": round(max(prog_diff, 0.0), 2),     # 소수 포함 (예: 1.4랩 뒤)
                 "gap_s": round(max(total, 0.0), 1)}

@@ -47,6 +47,18 @@ class LapStats:
                     self.laps.setdefault(i, []).append(round(last, 3))
                 self._pit[i] = False
 
+    def car_pace(self, idx, n=5):
+        """한 차의 페이스: 지난 랩, 베스트, 최근 n랩 평균(느린 랩 뺌)."""
+        times = self.laps.get(idx) or []
+        if not times:
+            return None
+        recent = times[-n:]
+        med = statistics.median(times)
+        clean_recent = [t for t in recent if t <= med * SLOW_FACTOR] or recent
+        return {"last_s": times[-1], "best_s": min(times),
+                "avg5_s": round(sum(clean_recent) / len(clean_recent), 3), "avg5_laps": len(clean_recent),
+                "laps_seen": len(times)}
+
     def per_driver(self, meta):
         drivers = meta.get("drivers") or {}
         out = []

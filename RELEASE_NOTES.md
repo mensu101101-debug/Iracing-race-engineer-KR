@@ -1,3 +1,21 @@
+## iRacing Race Engineer KR v0.4.4
+
+제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo
+
+### 다른 차 페이스 질문
+- **다른 사람 페이스를 물어보면 그 사람 기록으로 대답**: 지난 랩 · 최근 5랩 평균 · 베스트, 그다음 나와 비교
+  - "앞차 페이스 어때?" → "클래스 앞차 49번 ○○○, 지난 랩 8분 18초, 최근 5랩 평균 8분 16초 8, 베스트 8분 14초 9. 평균 너보다 4.3초 빨라."
+  - 앞차 · 뒤차 (클래스 / 전체 / 트랙 위), 클래스 선두 · 전체 선두, "21번 페이스", "내 페이스" 모두 바로 대답
+- 나(드라이버) 기록과 다른 차 기록을 AI가 헷갈리지 않게 따로 나눠서 전달
+- 최근 5랩 평균은 피트·사고처럼 많이 느린 랩은 빼고 계산 (프로그램이 켜져 있는 동안 지나간 랩)
+
+### 이전 버전에서 올 때
+알림 창에서 "지금 업데이트"를 누르면 끝이에요.
+
+버그 제보: Discord @chiyokokutsuki
+
+---
+
 ## iRacing Race Engineer KR v0.4.3
 
 제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo

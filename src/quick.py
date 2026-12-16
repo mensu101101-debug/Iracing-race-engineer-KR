@@ -22,6 +22,92 @@ def _sec(v):
     return f"{v:.1f}초" if v is not None else "?"
 
 
+def lap_say(t):
+    """랩타임을 말로: 501.4 → '8분 21초 4', 58.31 → '58초 3'."""
+    if not t:
+        return "기록 없음"
+    m, sec = divmod(float(t), 60)
+    whole = int(sec)
+    tenth = int(round((sec - whole) * 10))
+    if tenth == 10:
+        whole, tenth = whole + 1, 0
+    body = f"{whole}초 {tenth}" if tenth else f"{whole}초"
+    return f"{int(m)}분 {body}" if m >= 1 else body
+
+
+def _diff_say(other, mine, what):
+    if not other or not mine:
+        return ""
+    d = other - mine
+    if abs(d) < 0.05:
+        return f" {what} 너랑 거의 같아."
+    return f" {what} 너보다 {abs(d):.1f}초 {'빨라' if d < 0 else '느려'}."
+
+
+def _pace_answer(q, ctx, live):
+    if not re.search(r"페이스|랩타임|몇초대|베스트|평균|몇분대|빨라|느려|빠르|느리", q):
+        return None
+    if re.search(r"사람들|다들|전체평균|클래스평균|평균몇등|내평균|평균순위", q):
+        return None                                   # 전체 평균 질문 → AI (평균 랩타임 데이터)
+    me = ctx.get("my_pace") or {}
+    car, who = None, None
+    num = re.search(r"(\d{1,3})번", q)
+    if num:
+        n = num.group(1)
+        hits = [c for c in (ctx.get("_field_pace") or []) if c.get("num") == n]
+        if not hits:
+            return f"{n}번 차 랩 기록이 아직 없어."
+        c = hits[0]
+        car = {"name": c["name"], "car_number": c["num"], "last_lap_s": c["last_s"], "best_lap_s": c["best_s"],
+               "avg5_s": c["avg5_s"]}
+        who = ""
+    elif re.search(r"선두|1등|리더", q):
+        L = live.get("overall_leader" if "전체" in q else "class_leader")
+        if L and L.get("is_me"):
+            return "선두가 너야. 네 지난 랩 " + lap_say(me.get("last_s")) + "."
+        car, who = L, ("전체" if "전체" in q else "클래스") + " 선두"
+    elif re.search(r"앞차|앞에|뒤차|뒷차|뒤에", q):
+        ahead = bool(re.search(r"앞", q))
+        if "전체" in q:
+            car = live.get("overall_ahead" if ahead else "overall_behind")
+            who = "전체 순위 " + ("앞차" if ahead else "뒤차")
+        elif re.search(r"트랙|바로|보이는", q):
+            lst = live.get("on_track_ahead" if ahead else "on_track_behind") or []
+            car = lst[0] if lst else None
+            who = "트랙 위 " + ("앞차" if ahead else "뒤차")
+        else:
+            car = live.get("ahead_in_class" if ahead else "behind_in_class")
+            who = "클래스 " + ("앞차" if ahead else "뒤차")
+    elif re.search(r"^(내|나)|내페이스|나어때|내랩타임", q):
+        if not me.get("last_s"):
+            return None
+        t = f"네 지난 랩 {lap_say(me.get('last_s'))}"
+        if me.get("avg5_s"):
+            t += f", 최근 5랩 평균 {lap_say(me['avg5_s'])}"
+        if me.get("best_s"):
+            t += f", 베스트 {lap_say(me['best_s'])}"
+        return t + "."
+    else:
+        return None
+    if not car:
+        return f"{who}는 없어."
+    name = f"{car.get('car_number')}번 {car.get('name') or ''}".strip() if car.get("car_number") else (car.get("name") or "")
+    last, avg5, best = car.get("last_lap_s"), car.get("avg5_s"), car.get("best_lap_s")
+    if not (last or avg5 or best):
+        return f"{who} {name}는 아직 랩 기록이 없어."
+    t = f"{who} {name}".strip() + f", 지난 랩 {lap_say(last)}"
+    if avg5:
+        t += f", 최근 5랩 평균 {lap_say(avg5)}"
+    if best:
+        t += f", 베스트 {lap_say(best)}"
+    t += "."
+    if avg5 and me.get("avg5_s"):
+        t += _diff_say(avg5, me["avg5_s"], "평균")
+    elif last and me.get("last_s"):
+        t += _diff_say(last, me["last_s"], "지난 랩")
+    return t
+
+
 def answer(question, ctx):
     """바로 대답할 수 있으면 문장을, 아니면 None (→ AI)."""
     q = _n(question)
@@ -34,6 +120,11 @@ def answer(question, ctx):
 
     live = ctx.get("live_gaps") or {}
     pace_words = r"페이스|빨라|느려|빠르|느리|랩타임|따라잡|좁혀|벌어"
+
+    # ---- 다른 차 페이스 (앞차·뒤차·선두·"21번")
+    pa = _pace_answer(q, ctx, live)
+    if pa:
+        return pa
 
     # ---- 몇 랩 다운 / 선두와 차이
     if re.search(r"(몇랩|랩)(다운|뒤처|뒤쳐|뒤져|차이)|랩다운|선두(랑|와|하고)?(몇|차이)|1등(이랑|과|하고)?(몇|차이)", q) \

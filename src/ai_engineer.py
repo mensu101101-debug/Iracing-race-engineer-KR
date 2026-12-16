@@ -47,7 +47,8 @@ def _slim_car(c, laps=True):
     if not c:
         return c
     out = {"name": c.get("name"), "num": c.get("car_number"), "gap_s": c.get("gap_s"), "laps": c.get("laps"),
-           "pos": c.get("class_pos"), "last": c.get("last_lap_s"), "best": c.get("best_lap_s")}
+           "pos": c.get("class_pos"), "last": c.get("last_lap_s"), "best": c.get("best_lap_s"),
+           "avg5": c.get("avg5_s")}
     if c.get("same_class") is False:
         out["cls"] = c.get("class_short")
     if c.get("in_pit"):
@@ -71,7 +72,8 @@ def compact_context(ctx):
         for k in ("class_leader", "overall_leader"):
             L = live.get(k)
             if L:
-                slim[k] = {x: L.get(x) for x in ("name", "car_number", "is_me", "laps_down", "behind_laps", "gap_s")}
+                slim[k] = {x: L.get(x) for x in ("name", "car_number", "is_me", "laps_down", "behind_laps", "gap_s",
+                                                  "last_lap_s", "best_lap_s", "avg5_s")}
         if live.get("overall_pos"):
             slim["overall_pos"] = live["overall_pos"]
         c["live_gaps"] = slim
@@ -94,6 +96,8 @@ def compact_context(ctx):
                                  for p in (e.get("pace") or [])]})
         c["previous_events"] = evs
     for k in ("sector_fuel_l", "pit_loss_s_setting", "team", "car", "track"):
+        c.pop(k, None)
+    for k in [k for k in c if k.startswith("_")]:     # 빠른 대답 전용 정보는 AI에게 안 보냄
         c.pop(k, None)
     for k in ("results_this_event",):
         if c.get(k):
@@ -123,7 +127,8 @@ SYSTEM_PROMPT = """너는 TRL 레이싱의 레이스 엔지니어. iRacing 드�
 - "트랙/바로 앞/보이는 차" = on_track_ahead[0]/on_track_behind[0]. laps +1 = 한 랩 앞선 차, -1 = 랩다운 차
 - in_pit true면 피트에 있다고 말해. 좁혀지는지는 gap_trend(클래스), track_trend(트랙). 음수 = 좁혀짐
 랩 다운: class_leader(기본) / overall_leader("전체"). laps_down 0이면 같은 랩. on_track의 laps를 선두와의 차이로 쓰지 마.
-페이스: 각 차 last/best 와 my_last_lap_s/my_best_lap_s 비교 ("지난 랩 0.8초 빨라").
+페이스: my_pace = 나(드라이버) 것. 다른 차는 그 차의 last(지난 랩)·best(베스트)·avg5(최근 5랩 평균). 둘을 절대 섞지 마.
+- "앞차/○○ 페이스 어때?" → 그 차 숫자를 먼저 ("앞차 지난 랩 8분 21초 4, 최근 5랩 평균 8분 22초 1, 베스트 8분 20초"), 그다음 나와 비교 ("너보다 평균 0.6초 빨라").
 피트: next_pit.laps_after_this_lap(몇 랩 뒤)와 at_end_of_lap(몇 번째 랩 끝)을 둘 다 말해. "13랩 뒤, 21랩 끝에 피트". 랩 번호를 남은 랩처럼 말하지 마.
 평균 랩타임: lap_stats_this_session(지금 세션, 깨끗한 랩만 평균). my_class.field_avg_s = 내 클래스 평균, top5 = 평균 빠른 순, me.rank_by_avg = 내 평균 순위. 예전 세션 평균은 previous_events[].pace.
 세션 기록: results_this_event(이번 이벤트의 연습·퀄리·레이스 결과), previous_events(예전 같은 트랙·차 이벤트). "지난 레이스 1등 랩타임" = 가장 최근 Race 세션의 p1_my_class.best_s (전체면 p1_overall), "가장 빠른 랩" = fastest_my_class. 없으면 기록이 없다고 해.
