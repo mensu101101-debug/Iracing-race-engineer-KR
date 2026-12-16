@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 """Relative 창: 트랙 위에서 내 앞 3대, 나, 뒤 3대를 실시간 간격과 함께 표시.
-- 흰색: 같은 랩 (순위 경쟁 상대)
-- 빨강: 나보다 한 랩 이상 앞선 차 (먼저 보내줘야 할 차)
-- 파랑: 나보다 한 랩 이상 뒤진 차 (랩다운)
+글자 색 (위에 있는 규칙이 먼저):
 - 회색: 피트에 있는 차
+- 빨강: 나보다 한 랩 이상 앞선 차 (먼저 보내줘야 할 차) — 다른 클래스여도
+- 파랑: 나보다 한 랩 이상 뒤진 차 (백마커) — 다른 클래스여도
+- 클래스 색: 같은 랩인 다른 클래스 차 (멀티 클래스)
+- 흰색: 같은 랩 · 같은 클래스 (순위 경쟁 상대)
 - 왼쪽 색 막대: 클래스 색
+색은 설정 창 '오버레이 색' 탭에서 바꿀 수 있음.
 왼쪽 클릭으로 끌어서 옮기기 (위치 자동 저장), 오른쪽 클릭은 연료 창과 같은 메뉴."""
 
 import json
@@ -24,13 +27,7 @@ POS_FILE = DATA_DIR / "relative_pos.json"
 ROWS = 7          # 앞 3 + 나 + 뒤 3
 
 
-def class_color(v):
-    """iRacing 클래스 색 '0xff7500' → '#ff7500'."""
-    try:
-        n = int(str(v), 16) if isinstance(v, str) else int(v)
-        return f"#{n & 0xFFFFFF:06x}"
-    except Exception:
-        return "#555555"
+from theme import Themed, class_color as theme_class_color, readable
 
 
 def short_ir(v):
@@ -42,12 +39,14 @@ def short_ir(v):
 class RelativeWindow:
     def __init__(self, master, engine, cfg, menu):
         self.engine = engine
+        self.cfg = cfg
+        self.T = T = Themed(cfg)
         sc = cfg.get("overlay_scale", 1.0)
         self.win = win = tk.Toplevel(master)
         win.overrideredirect(True)
         win.attributes("-topmost", True)
         win.attributes("-alpha", cfg.get("overlay_alpha", 0.88))
-        win.configure(bg=BG)
+        T.reg(win, bg="bg")
         x, y = cfg.get("overlay_x", 60), cfg.get("overlay_y", 60) + 330
         try:
             pos = json.loads(POS_FILE.read_text())
@@ -59,27 +58,27 @@ class RelativeWindow:
 
         font = "Malgun Gothic"
         F = lambda size, w="normal": (font, int(size * sc), w)
-        frame = tk.Frame(win, bg=BG, padx=int(8 * sc), pady=int(6 * sc),
-                         highlightthickness=2, highlightbackground=ORANGE)
+        frame = T.reg(tk.Frame(win, padx=int(8 * sc), pady=int(6 * sc), highlightthickness=2),
+                      bg="bg", highlightbackground="accent")
         frame.pack()
-        head = tk.Frame(frame, bg=BG)
+        head = T.reg(tk.Frame(frame), bg="bg")
         head.grid(row=0, column=0, columnspan=6, sticky="we")
-        tk.Label(head, text="RELATIVE", fg=ORANGE, bg=BG, font=F(10, "bold")).pack(side="left")
-        self.status = tk.Label(head, text="", fg=DIM, bg=BG, font=F(9))
+        T.reg(tk.Label(head, text="RELATIVE", font=F(10, "bold")), fg="accent", bg="bg").pack(side="left")
+        self.status = T.reg(tk.Label(head, text="", font=F(9)), fg="label", bg="bg")
         self.status.pack(side="right")
 
         from credits import SHORT
-        tk.Label(frame, text=SHORT, fg="#5A5A5A", bg=BG, font=F(7), anchor="e").grid(
+        T.reg(tk.Label(frame, text=SHORT, fg="#5A5A5A", font=F(7), anchor="e"), bg="bg").grid(
             row=ROWS + 1, column=0, columnspan=6, sticky="e", pady=(int(3 * sc), 0))
         self.rows = []
         for r in range(ROWS):
             cells = {
-                "bar": tk.Label(frame, text=" ", bg=BG, width=1, font=F(10)),
-                "pos": tk.Label(frame, text="", fg=FG, bg=BG, font=F(10, "bold"), width=4, anchor="e"),
-                "num": tk.Label(frame, text="", fg=FG, bg=BG, font=F(10), width=4, anchor="e"),
-                "name": tk.Label(frame, text="", fg=FG, bg=BG, font=F(10), width=18, anchor="w"),
-                "ir": tk.Label(frame, text="", fg=DIM, bg=BG, font=F(9), width=9, anchor="w"),
-                "gap": tk.Label(frame, text="", fg=FG, bg=BG, font=F(11, "bold"), width=6, anchor="e"),
+                "bar": T.reg(tk.Label(frame, text=" ", width=1, font=F(10)), bg="bg"),
+                "pos": T.reg(tk.Label(frame, text="", font=F(10, "bold"), width=4, anchor="e"), fg="text", bg="bg"),
+                "num": T.reg(tk.Label(frame, text="", font=F(10), width=4, anchor="e"), fg="text", bg="bg"),
+                "name": T.reg(tk.Label(frame, text="", font=F(10), width=18, anchor="w"), fg="text", bg="bg"),
+                "ir": T.reg(tk.Label(frame, text="", font=F(9), width=9, anchor="w"), fg="label", bg="bg"),
+                "gap": T.reg(tk.Label(frame, text="", font=F(11, "bold"), width=6, anchor="e"), fg="text", bg="bg"),
             }
             for c, key in enumerate(["bar", "pos", "num", "name", "ir", "gap"]):
                 cells[key].grid(row=r + 1, column=c, sticky="we", padx=(0, int(4 * sc)), pady=1)
@@ -123,28 +122,37 @@ class RelativeWindow:
             print(f"[Relative] {e}")
         self.win.after(200, self.refresh)
 
+    def car_color(self, car, me=False):
+        """글자 색: 내 차 > 피트 > 랩 앞섬(빨강) > 백마커(파랑) > 다른 클래스(클래스 색) > 같은 클래스(흰색)."""
+        c = self.T.c
+        cls = theme_class_color(self.cfg, car.get("class_short"), car.get("class_color"))
+        if me:
+            return c("accent"), cls
+        if car.get("in_pit"):
+            return c("pit"), cls
+        if car.get("laps", 0) > 0:
+            return c("lap_ahead"), cls
+        if car.get("laps", 0) < 0:
+            return c("lapped"), cls
+        if car.get("same_class") is False and self.cfg.get("other_class_text", True):
+            return readable(cls), cls
+        return c("text"), cls
+
     def _set(self, cells, car, me=False):
-        bg = ME_BG if me else BG
+        bg = self.T.c("me_bg") if me else self.T.c("bg")
         if car is None:
             for k, w in cells.items():
-                w.configure(text="" if k != "bar" else " ", bg=bg)
+                w.configure(text="" if k != "bar" else " ", bg=bg if k != "bar" else self.T.c("bg"))
             return
-        if car.get("in_pit"):
-            color = DIM
-        elif car.get("laps", 0) > 0:
-            color = AHEAD_LAP
-        elif car.get("laps", 0) < 0:
-            color = BEHIND_LAP
-        else:
-            color = ORANGE if me else FG
+        color, cls = self.car_color(car, me)
         pos = car.get("class_pos")
         lic = (car.get("lic") or "").split(" ")[0]
         pit = " PIT" if car.get("in_pit") else ""
-        cells["bar"].configure(bg=class_color(car.get("class_color")))
+        cells["bar"].configure(bg=cls)
         cells["pos"].configure(text=f"P{pos}" if pos else "", fg=color, bg=bg)
         cells["num"].configure(text=f"#{car.get('car_number') or ''}", fg=color, bg=bg)
         cells["name"].configure(text=(car.get("name") or "")[:18] + pit, fg=color, bg=bg)
-        cells["ir"].configure(text=f"{short_ir(car.get('irating'))} {lic}".strip(), bg=bg)
+        cells["ir"].configure(text=f"{short_ir(car.get('irating'))} {lic}".strip(), bg=bg, fg=self.T.c("label"))
         gap = car.get("gap_s", 0.0)
         cells["gap"].configure(text="" if me else f"{gap:.1f}", fg=color, bg=bg)
 

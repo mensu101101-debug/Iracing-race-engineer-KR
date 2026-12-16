@@ -72,12 +72,13 @@ def _pct(text, default):
 
 class SetupWizard:
     def __init__(self, master=None, first_run=False, tab=None, voice=None, on_saved=None, on_cover_test=None,
-                 wheel=None):
+                 wheel=None, classes_fn=None):
         self.path = ensure_config()
         self.cfg = json.loads(self.path.read_text(encoding="utf-8-sig"))
         self.voice, self.on_saved, self.first_run = voice, on_saved, first_run
         self.on_cover_test = on_cover_test
         self.wheel = wheel                 # 실행 중인 프로그램의 휠 입력 (없으면 설정 창에서 따로 켬)
+        self.classes_fn = classes_fn       # 지금 세션의 클래스 목록 [(이름, iRacing 색)]
         self.saved = False
         self.root = tk.Toplevel(master) if master else tk.Tk()
         r = self.root
@@ -98,7 +99,7 @@ class SetupWizard:
         self.tabs = {}
         for key, title, build in (("ai", "  AI 키  ", self._tab_ai), ("hotkey", "  단축키  ", self._tab_hotkeys),
                                   ("sound", "  소리  ", self._tab_sound), ("auto", "  자동 음성  ", self._tab_auto),
-                                  ("mic", "  마이크  ", self._tab_mic),
+                                  ("mic", "  마이크  ", self._tab_mic), ("colors", "  오버레이 색  ", self._tab_colors),
                                   ("cover", "  셋업 가림막  ", self._tab_cover)):
             f = tk.Frame(self.nb, bg=BG, padx=6, pady=8)
             self.nb.add(f, text=title)
@@ -464,6 +465,186 @@ class SetupWizard:
                 self.root.after(0, lambda: self.mic_status.config(text=f"마이크를 열 수 없어요: {str(e)[:80]}", fg=BAD))
         threading.Thread(target=run, daemon=True).start()
 
+    # ---------------------------------------------------------------- 오버레이 색
+    SAMPLE_CLASSES = [("GT3", "0xffda59"), ("GTP", "0x33ceff"), ("GT4", "0x53ff1a")]
+
+    def _tab_colors(self, f):
+        from theme import COLOR_ROLES, DEFAULT_COLORS, color, iracing_color
+        self.col = {k: color(self.cfg, k) for k in DEFAULT_COLORS}
+        self.cls_col = dict(self.cfg.get("class_colors") or {})
+        try:
+            session = list(self.classes_fn() or []) if self.classes_fn else []
+        except Exception:
+            session = []
+        self.session_classes = session
+        known = {n: c for n, c in self.SAMPLE_CLASSES}
+        known.update({n: c for n, c in session if n})
+        for n in self.cls_col:
+            known.setdefault(n, "0x555555")
+        self.known_classes = known
+
+        main = tk.Frame(f, bg=BG)
+        main.pack(fill="both")
+        left = tk.Frame(main, bg=BG)
+        left.pack(side="left", fill="y")
+        right = tk.Frame(main, bg=BG)
+        right.pack(side="left", fill="both", padx=(8, 0))
+
+        box = self._box(left, "창 색", "칸을 누르면 색을 고를 수 있어요.")
+        self.col_btns = {}
+        for i, (key, title, desc) in enumerate(COLOR_ROLES):
+            r = 2 + i
+            tk.Label(box, text=title, fg=FG, bg=PANEL, font=self.F(9, "bold"), width=10, anchor="w").grid(
+                row=r, column=0, sticky="w", pady=1)
+            b = tk.Button(box, text="", width=4, relief="flat", command=lambda k=key: self._pick_color(k))
+            b.grid(row=r, column=1, padx=4, pady=1)
+            self.col_btns[key] = b
+            tk.Label(box, text=desc, fg=DIM, bg=PANEL, font=self.F(8), anchor="w").grid(row=r, column=2, sticky="w")
+
+        box = self._box(left, "클래스 색 (멀티 클래스)", "안 바꾼 클래스는 iRacing이 정한 색을 써요. "
+                                                     "세션에 들어가 있으면 지금 클래스가 목록에 떠요.")
+        self.cls_frame = tk.Frame(box, bg=PANEL)
+        self.cls_frame.grid(row=2, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        row = tk.Frame(box, bg=PANEL)
+        row.grid(row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        tk.Label(row, text="클래스 추가", fg=FG, bg=PANEL, font=self.F(9)).pack(side="left")
+        self.cls_new = tk.Entry(row, width=10, font=self.F(10), bg="#0E0E0E", fg=FG, insertbackground=FG,
+                                relief="flat")
+        self.cls_new.pack(side="left", padx=6, ipady=2)
+        self._btn(row, "추가", self._add_class).pack(side="left")
+        tk.Label(row, text="(iRacing 클래스 짧은 이름, 예: LMP2)", fg=DIM, bg=PANEL, font=self.F(8)).pack(
+            side="left", padx=6)
+        self.other_text = tk.BooleanVar(value=bool(self.cfg.get("other_class_text", True)))
+        tk.Checkbutton(box, text="같은 랩인 다른 클래스 차 이름을 클래스 색으로 (끄면 왼쪽 막대만)",
+                       variable=self.other_text, bg=PANEL, fg=FG, selectcolor="#0E0E0E", activebackground=PANEL,
+                       activeforeground=FG, highlightthickness=0, font=self.F(9),
+                       command=self._color_preview).grid(row=4, column=0, columnspan=4, sticky="w", pady=(6, 0))
+
+        box = self._box(right, "미리보기 (Relative)", "")
+        self.pv_rel = tk.Canvas(box, width=330, height=200, highlightthickness=0, bg=PANEL)
+        self.pv_rel.grid(row=2, column=0, pady=(4, 0))
+        tk.Label(box, text="글자 색 순서: 피트 → 랩 앞섬(빨강) → 백마커(파랑)\n→ 다른 클래스(클래스 색) → 같은 클래스",
+                 fg=DIM, bg=PANEL, font=self.F(8), justify="left").grid(row=3, column=0, sticky="w", pady=(4, 0))
+        self._btn(right, "색 전부 기본값으로", self._reset_colors).pack(anchor="w", pady=6)
+        self._paint_color_btns()
+        self._build_class_rows()
+        self._color_preview()
+
+    def _paint_color_btns(self):
+        for k, b in self.col_btns.items():
+            b.configure(bg=self.col[k], activebackground=self.col[k])
+
+    def _pick_color(self, key):
+        from tkinter import colorchooser
+        c = colorchooser.askcolor(color=self.col[key], parent=self.root, title="색 고르기")[1]
+        if c:
+            self.col[key] = c
+            self._paint_color_btns()
+            self._color_preview()
+
+    def _build_class_rows(self):
+        from theme import iracing_color
+        for w in self.cls_frame.winfo_children():
+            w.destroy()
+        session_names = [n for n, _c in self.session_classes]
+        for r, (name, irc) in enumerate(sorted(self.known_classes.items(),
+                                               key=lambda x: (x[0] not in session_names, x[0]))):
+            cur = self.cls_col.get(name) or iracing_color(irc)
+            tk.Label(self.cls_frame, text=name, fg=FG, bg=PANEL, font=self.F(9, "bold"), width=8, anchor="w").grid(
+                row=r, column=0, sticky="w")
+            tk.Button(self.cls_frame, text="", width=4, relief="flat", bg=cur, activebackground=cur,
+                      command=lambda n=name: self._pick_class(n)).grid(row=r, column=1, padx=4, pady=1)
+            state = "내가 정한 색" if name in self.cls_col else "iRacing 기본"
+            if name in session_names:
+                state += " · 지금 세션"
+            tk.Label(self.cls_frame, text=state, fg=DIM, bg=PANEL, font=self.F(8), width=18, anchor="w").grid(
+                row=r, column=2, sticky="w")
+            if name in self.cls_col:
+                self._btn(self.cls_frame, "iRacing 기본", lambda n=name: self._reset_class(n)).grid(row=r, column=3)
+
+    def _pick_class(self, name):
+        from tkinter import colorchooser
+        from theme import iracing_color
+        cur = self.cls_col.get(name) or iracing_color(self.known_classes.get(name))
+        c = colorchooser.askcolor(color=cur, parent=self.root, title=f"{name} 클래스 색")[1]
+        if c:
+            self.cls_col[name] = c
+            self._build_class_rows()
+            self._color_preview()
+
+    def _reset_class(self, name):
+        self.cls_col.pop(name, None)
+        self._build_class_rows()
+        self._color_preview()
+
+    def _add_class(self):
+        n = self.cls_new.get().strip()[:16]
+        if n and n not in self.known_classes:
+            self.known_classes[n] = "0x555555"
+            self._build_class_rows()
+        self.cls_new.delete(0, "end")
+        if n:
+            self._pick_class(n)
+
+    def _reset_colors(self):
+        from theme import DEFAULT_COLORS
+        self.col = dict(DEFAULT_COLORS)
+        self.cls_col = {}
+        self.other_text.set(True)
+        self._paint_color_btns()
+        self._build_class_rows()
+        self._color_preview()
+
+    def _color_preview(self):
+        """설정 값 그대로 Relative 모양을 그려 봄 (실제 창과 같은 규칙)."""
+        if not hasattr(self, "pv_rel"):
+            return
+        from theme import iracing_color, readable
+        cv, c = self.pv_rel, self.col
+        cv.delete("all")
+        cv.configure(bg=c["bg"])
+        cv.create_rectangle(1, 1, 329, 199, outline=c["accent"], width=2)
+        cv.create_text(10, 14, text="RELATIVE", anchor="w", fill=c["accent"], font=(FONT, 9, "bold"))
+        names = list(self.known_classes)
+        mine = self.session_classes[0][0] if self.session_classes else "GT3"
+        others = [n for n in names if n != mine] or [mine]
+        o1, o2 = others[0], others[-1]
+
+        def cls(n):
+            return self.cls_col.get(n) or iracing_color(self.known_classes.get(n))
+        rows = [  # (등수, 이름, 클래스, 종류, 간격)
+            ("P1", f"{o1} 차 (한 랩 앞)", o1, "ahead", "2.4"),
+            ("P3", f"{o1} 차 (같은 랩)", o1, "other", "1.1"),
+            ("P5", f"{mine} 경쟁 상대", mine, "same", "0.6"),
+            ("P6", "나", mine, "me", ""),
+            ("P2", f"{o2} 차 (같은 랩)", o2, "other", "0.9"),
+            ("P9", f"{mine} 백마커", mine, "lapped", "1.8"),
+            ("P4", f"{o2} 차 PIT", o2, "pit", "3.0"),
+        ]
+        y = 34
+        for pos, name, cn, kind, gap in rows:
+            cc = cls(cn)
+            if kind == "me":
+                cv.create_rectangle(8, y - 10, 322, y + 10, fill=c["me_bg"], outline="")
+                fg = c["accent"]
+            else:
+                fg = {"ahead": c["lap_ahead"], "lapped": c["lapped"], "pit": c["pit"], "same": c["text"]}.get(kind)
+                if kind == "other":
+                    fg = readable(cc) if self.other_text.get() else c["text"]
+            cv.create_rectangle(10, y - 9, 16, y + 9, fill=cc, outline="")
+            cv.create_text(48, y, text=pos, anchor="e", fill=fg, font=(FONT, 9, "bold"))
+            cv.create_text(56, y, text=name, anchor="w", fill=fg, font=(FONT, 9))
+            cv.create_text(250, y, text="2.3k A", anchor="w", fill=c["label"], font=(FONT, 8))
+            cv.create_text(318, y, text=gap, anchor="e", fill=fg, font=(FONT, 10, "bold"))
+            y += 23
+
+    def _color_settings(self):
+        if not hasattr(self, "col"):
+            return {}
+        from theme import DEFAULT_COLORS
+        return {"colors": {k: v for k, v in self.col.items() if v.lower() != DEFAULT_COLORS[k].lower()},
+                "class_colors": dict(self.cls_col), "other_class_text": bool(self.other_text.get())}
+
     # ---------------------------------------------------------------- 자동 음성
     AUTO_ITEMS = [
         ("voice_auto_pit", "피트 알림", "두 랩 뒤 박스 / 이번 랩 박스 / 박스 박스 박스 (피트 입구 직전)", False),
@@ -747,6 +928,7 @@ class SetupWizard:
         self.cfg["whisper_model"] = "medium" if self.whisper_var.get().startswith("medium") else "small"
         self.cfg.update(self._cover_settings())
         self.cfg.update(self._auto_settings())
+        self.cfg.update(self._color_settings())
         self.path.write_text(json.dumps(self.cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         self.saved = True
         if self.on_saved:

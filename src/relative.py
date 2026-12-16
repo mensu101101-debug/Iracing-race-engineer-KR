@@ -39,6 +39,7 @@ def live_gaps(s, meta, n_track=3):
                 "same_class": d.get("class_id") == my_cls, "class_pos": cars[i]["class_pos"],
                 "in_pit": cars[i]["pit"], "laps": laps,
                 "irating": d.get("irating"), "lic": d.get("lic"), "class_color": d.get("class_color"),
+                "class_short": d.get("class_short"),
                 "last_lap_s": round(cars[i]["last"], 2) if cars[i].get("last") else None,
                 "best_lap_s": round(cars[i]["best"], 2) if cars[i].get("best") else None,
                 "idx": i}

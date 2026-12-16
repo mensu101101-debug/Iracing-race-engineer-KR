@@ -184,6 +184,10 @@ def main():
         old_whisper = cfg.get("whisper_model")
         cfg.update(new)                       # 엔진·음성·AI가 모두 같은 cfg를 보고 있음
         setup_hotkeys(cfg, engine, ai, voice)
+        try:
+            ov.apply_theme()                  # 오버레이 색 바로 반영
+        except Exception as e:
+            print(f"[설정] 색 적용 오류: {e}")
         if ai:
             ai.reload()
             if new.get("whisper_model") != old_whisper and ai.stt is not None:
@@ -211,7 +215,20 @@ def main():
             engine.cover_force = True
             ov.root.after(seconds * 1000, lambda: setattr(engine, "cover_force", None))
         SetupWizard(master=ov.root, tab=tab, voice=voice, on_saved=apply_settings,
-                    on_cover_test=cover_test if cover_server else None, wheel=wheel)
+                    on_cover_test=cover_test if cover_server else None, wheel=wheel,
+                    classes_fn=session_classes)
+
+    def session_classes():
+        """지금 세션의 클래스 [(짧은 이름, iRacing 색)] — 오버레이 색 탭에 표시."""
+        meta = engine.view().get("meta") or {}
+        seen = {}
+        me = meta.get("player_idx")
+        drivers = meta.get("drivers") or {}
+        order = [drivers.get(me)] + list(drivers.values()) if me in drivers else list(drivers.values())
+        for d in order:
+            if d and d.get("class_short") and d["class_short"] not in seen and not d.get("hidden"):
+                seen[d["class_short"]] = d.get("class_color")
+        return list(seen.items())
 
     def check_update(manual=False):
         import updater

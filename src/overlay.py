@@ -30,12 +30,14 @@ class Overlay:
         self.last_said = ""
         voice.on_say = self._said
         sc = cfg.get("overlay_scale", 1.0)
+        from theme import Themed
+        self.T = T = Themed(cfg)          # 색은 설정 창 '오버레이 색'에서 바꿈
         self.root = root = tk.Tk()
         root.title("iRacing Race Engineer KR")
         root.overrideredirect(True)
         root.attributes("-topmost", True)
         root.attributes("-alpha", cfg.get("overlay_alpha", 0.88))
-        root.configure(bg=BG)
+        T.reg(root, bg="bg")
         x, y = cfg.get("overlay_x", 60), cfg.get("overlay_y", 60)
         try:
             pos = json.loads(POS_FILE.read_text())
@@ -47,20 +49,20 @@ class Overlay:
         font = "Malgun Gothic"
         F = lambda size, w="normal": (font, int(size * sc), w)
         pad = int(10 * sc)
-        frame = tk.Frame(root, bg=BG, padx=pad, pady=int(8 * sc),
-                         highlightthickness=2, highlightbackground=ORANGE)
+        frame = T.reg(tk.Frame(root, padx=pad, pady=int(8 * sc), highlightthickness=2),
+                      bg="bg", highlightbackground="accent")
         frame.pack()
 
-        head = tk.Frame(frame, bg=BG)
+        head = T.reg(tk.Frame(frame), bg="bg")
         head.grid(row=0, column=0, columnspan=2, sticky="we")
-        tk.Label(head, text="RACE ENGINEER", fg=ORANGE, bg=BG, font=F(10, "bold")).pack(side="left")
-        self.status = tk.Label(head, text="연결 대기", fg=DIM, bg=BG, font=F(9))
+        T.reg(tk.Label(head, text="RACE ENGINEER", font=F(10, "bold")), fg="accent", bg="bg").pack(side="left")
+        self.status = T.reg(tk.Label(head, text="연결 대기", font=F(9)), fg="label", bg="bg")
         self.status.pack(side="right")
 
         def row(r, title):
-            tk.Label(frame, text=title, fg=DIM, bg=BG, font=F(9), anchor="w").grid(
+            T.reg(tk.Label(frame, text=title, font=F(9), anchor="w"), fg="label", bg="bg").grid(
                 row=r, column=0, sticky="w", padx=(0, pad))
-            v = tk.Label(frame, text="—", fg=FG, bg=BG, font=F(11, "bold"), anchor="w", justify="left")
+            v = T.reg(tk.Label(frame, text="—", font=F(11, "bold"), anchor="w", justify="left"), fg="text", bg="bg")
             v.grid(row=r, column=1, sticky="w")
             return v
 
@@ -74,11 +76,11 @@ class Overlay:
         self.v_stint.configure(font=F(10))
         self.v_save = row(7, "아낄 곳")
         self.v_save.configure(font=F(9), wraplength=int(260 * sc))
-        self.v_said = tk.Label(frame, text="", fg=ORANGE, bg=BG, font=F(9), anchor="w", justify="left",
-                               wraplength=int(360 * sc))
+        self.v_said = T.reg(tk.Label(frame, text="", font=F(9), anchor="w", justify="left",
+                                     wraplength=int(360 * sc)), fg="accent", bg="bg")
         self.v_said.grid(row=8, column=0, columnspan=2, sticky="w", pady=(int(6 * sc), 0))
         from credits import SHORT
-        tk.Label(frame, text=SHORT, fg="#5A5A5A", bg=BG, font=F(7), anchor="e").grid(
+        T.reg(tk.Label(frame, text=SHORT, fg="#5A5A5A", font=F(7), anchor="e"), bg="bg").grid(
             row=9, column=0, columnspan=2, sticky="e", pady=(int(4 * sc), 0))
 
         for w in [root, frame, head] + list(frame.children.values()) + list(head.children.values()):
@@ -153,38 +155,38 @@ class Overlay:
             n = len(e.team.snapshot()["members"])
             team = f" · 팀 {n}명"
         if not connected and v["source"] != "team":
-            self.status.configure(text="iRacing 대기 중" + team + muted, fg=DIM)
+            self.status.configure(text="iRacing 대기 중" + team + muted, fg=self.T.c("label"))
             return
         if not v["source"]:
-            self.status.configure(text="운전 대기" + team + muted, fg=DIM)
+            self.status.configure(text="운전 대기" + team + muted, fg=self.T.c("label"))
             return
         if v["source"] == "team":
-            self.status.configure(text=f"팀: {v['driver']} 주행 · {s.get('lap')}랩{muted}", fg=TEAM)
+            self.status.configure(text=f"팀: {v['driver']} 주행 · {s.get('lap')}랩{muted}", fg=self.T.c("team"))
         else:
-            self.status.configure(text=f"{s.get('session_type', '')} · {s.get('lap')}랩{team}{muted}", fg=GOOD)
+            self.status.configure(text=f"{s.get('session_type', '')} · {s.get('lap')}랩{team}{muted}", fg=self.T.c("good"))
 
         laps_left = res.get("laps_on_fuel")
         self.v_fuel.configure(text=f"{f1(s.get('fuel'), ' L', 1)}   {f1(laps_left, ' 랩', 1)}")
         self.v_avg.configure(text=f"{f1(a.get('avg'))} · {f1(a.get('last5'))} · {f1(a.get('quali'))}")
 
         if not res.get("ok"):
-            self.v_strat.configure(text=res.get("reason", "계산 중"), fg=DIM)
+            self.v_strat.configure(text=res.get("reason", "계산 중"), fg=self.T.c("label"))
             for v in (self.v_target, self.v_pit, self.v_stint, self.v_save):
-                v.configure(text="—", fg=FG)
+                v.configure(text="—", fg=self.T.c("text"))
         else:
             p = res["plan"]
             mode = "수동" if v["selected"] else "자동"
-            self.v_strat.configure(text=f"{p['name']} [{mode}]", fg=ORANGE if p["saving_per_lap"] > 0 else FG)
+            self.v_strat.configure(text=f"{p['name']} [{mode}]", fg=self.T.c("accent") if p["saving_per_lap"] > 0 else self.T.c("text"))
             last = a.get("last_lap")
             last_used = last["fuel_used"] if last and last.get("valid") else None
-            color = FG
+            color = self.T.c("text")
             if last_used is not None:
-                color = GOOD if last_used <= p["target_per_lap"] + 0.03 else BAD
+                color = self.T.c("good") if last_used <= p["target_per_lap"] + 0.03 else self.T.c("bad")
             self.v_target.configure(text=f"{f1(p['target_per_lap'])} L/랩   {f1(last_used)}", fg=color)
             if p["next_pit_lap"]:
-                self.v_pit.configure(text=f"{p['next_pit_lap']}랩 끝 · 주유 {p['fuel_to_add']:.0f} L", fg=FG)
+                self.v_pit.configure(text=f"{p['next_pit_lap']}랩 끝 · 주유 {p['fuel_to_add']:.0f} L", fg=self.T.c("text"))
             else:
-                self.v_pit.configure(text="없음 (끝까지)", fg=FG)
+                self.v_pit.configure(text="없음 (끝까지)", fg=self.T.c("text"))
             self.v_stint.configure(text=" / ".join(str(x) for x in p["stints"]) + f"   (체커 {res['final_lap']}랩)")
             w = res.get("where_to_save")
             if p["saving_per_lap"] <= 0:
@@ -196,6 +198,12 @@ class Overlay:
             else:
                 self.v_save.configure(text="브레이킹 데이터 모으는 중")
         self.v_said.configure(text=self.last_said)
+
+    def apply_theme(self):
+        """설정 창에서 색을 바꾸면 바로 다시 칠함."""
+        self.T.repaint()
+        if getattr(self, "relative", None):
+            self.relative.T.repaint()
 
     def run(self):
         self.root.mainloop()

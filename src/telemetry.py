@@ -208,16 +208,25 @@ class SimReader:
         self.gap_ahead = 3.5
         self.gap_behind = 2.1
         # 가짜 상대 차량 15대 (같은 클래스, 속도 조금씩 다름)
+        # 멀티 클래스: 3대마다 GTP(빠름), 4대마다 GT4(느림), 나머지 GT3 (나와 같은 클래스)
+        classes = {"GT3": (1, "0xffda59", 1.0), "GTP": (2, "0x33ceff", 1.12), "GT4": (3, "0x53ff1a", 0.93)}
+
+        def cls_of(i):
+            return "GTP" if i % 3 == 0 else ("GT4" if i % 4 == 0 else "GT3")
         self.field = [{"idx": i, "pct": random.random(), "lap": random.choice([0, 1]),
-                       "speed": random.uniform(0.985, 1.02), "pit_until": None} for i in range(1, 16)]
+                       "speed": random.uniform(0.985, 1.02) * classes[cls_of(i)][2], "pit_until": None}
+                      for i in range(1, 16)]
         self.drivers = {0: {"name": "나 (SIM)", "car_number": "7", "class_id": 1, "irating": 2350,
-                            "lic": "A 3.12", "class_color": "0xff7500", "class_est_lap": self.LAP_S,
-                            "hidden": False}}
+                            "lic": "A 3.12", "class_color": "0xffda59", "class_short": "GT3",
+                            "class_est_lap": self.LAP_S, "hidden": False}}
         for f in self.field:
+            cn = cls_of(f["idx"])
+            cid, ccol, _sp = classes[cn]
             self.drivers[f["idx"]] = {"name": f"SIM 드라이버 {f['idx']}", "car_number": str(f["idx"] * 7 % 90),
-                                      "class_id": 1, "irating": random.randint(1100, 4300),
+                                      "class_id": cid, "class_short": cn, "irating": random.randint(1100, 4300),
                                       "lic": random.choice(["A", "B", "C"]) + f" {random.uniform(1, 4.99):.2f}",
-                                      "class_color": "0xff7500", "class_est_lap": self.LAP_S, "hidden": False}
+                                      "class_color": ccol, "class_est_lap": self.LAP_S / classes[cn][2],
+                                      "hidden": False}
 
     def check_connection(self):
         return True
@@ -316,6 +325,10 @@ class SimReader:
                    [(f["idx"], f["lap"], f["pct"], f["pit_until"] is not None, f.get("last"), f.get("best"))
                     for f in self.field]
         order = sorted(everyone, key=lambda c: -(c[1] + c[2]))
-        return {i: {"pct": p, "lap": lap, "est": p * self.LAP_S, "pit": pit, "class_pos": n,
-                    "last": lt, "best": bt}
-                for n, (i, lap, p, pit, lt, bt) in enumerate(order, 1)}
+        out, count = {}, {}
+        for i, lap, p, pit, lt, bt in order:              # 클래스별 순위
+            cid = self.drivers[i]["class_id"]
+            count[cid] = count.get(cid, 0) + 1
+            out[i] = {"pct": p, "lap": lap, "est": p * self.LAP_S, "pit": pit, "class_pos": count[cid],
+                      "last": lt, "best": bt}
+        return out
