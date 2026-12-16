@@ -73,9 +73,10 @@ class Overlay:
         self.v_pit = row(5, "피트")
         self.v_stint = row(6, "스틴트", 9)
         self.v_save = row(7, "아낄 곳", 9)
+        self.v_inc = row(8, "인시던트", 9)
         from credits import SHORT
         T.reg(tk.Label(frame, text=SHORT, fg="#5A5A5A", font=F(6), anchor="w", padx=0, pady=0), bg="bg").grid(
-            row=8, column=0, columnspan=2, sticky="w")
+            row=9, column=0, columnspan=2, sticky="w")
 
         for w in [root, frame, head] + list(frame.children.values()) + list(head.children.values()):
             w.bind("<ButtonPress-1>", self._start_move)
@@ -177,7 +178,9 @@ class Overlay:
 
         laps_left = res.get("laps_on_fuel")
         self.v_fuel.configure(text=f"{f1(s.get('fuel'), ' L', 1)} · {f1(laps_left, '랩', 1)}")
-        self.v_avg.configure(text=f"{f1(a.get('avg'))} · {f1(a.get('last5'))} · {f1(a.get('quali'))}")
+        live_src = str(a.get("avg_source") or "").startswith("실시간")
+        self.v_avg.configure(text=f"{f1(a.get('avg'))}{' 추정' if live_src else ''} · {f1(a.get('last5'))} · {f1(a.get('quali'))}")
+        self._show_incidents(s, v.get("meta") or {})
 
         if not res.get("ok"):
             self.v_strat.configure(text=res.get("reason", "계산 중"), fg=self.T.c("label"))
@@ -208,6 +211,22 @@ class Overlay:
                 self.v_save.configure(text=txt + ("" if w["enough"] else " …"))
             else:
                 self.v_save.configure(text="데이터 모으는 중")
+
+    def _show_incidents(self, s, meta):
+        n = s.get("incidents")
+        team = s.get("team_incidents") if meta.get("team_racing") else None
+        limit = meta.get("incident_limit")
+        if n is None:
+            self.v_inc.configure(text="—", fg=self.T.c("text"))
+            return
+        count = team if team is not None else n
+        txt = f"{n}x" + (f" · 팀 {team}x" if team is not None else "") + (f" / {limit}" if limit else "")
+        color = self.T.c("text")
+        if limit and limit - count <= 4:
+            color = self.T.c("bad")
+        elif limit and limit - count <= 8:
+            color = self.T.c("accent")
+        self.v_inc.configure(text=txt, fg=color)
 
     def refresh_windows(self):
         """화면 새로고침: 연료 창 · Relative · 무전 창을 다시 그림 (위치·크기는 그대로)."""

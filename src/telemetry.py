@@ -89,6 +89,8 @@ class IRacingReader:
             for s in si.get("Sessions", []):
                 meta["sessions"][s.get("SessionNum")] = s.get("SessionType")
             meta["subsession_id"] = w.get("SubSessionID")
+            meta["incident_limit"] = _incident_limit((w.get("WeekendOptions") or {}).get("IncidentLimit"))
+            meta["team_racing"] = bool(w.get("TeamRacing"))
             meta["session_results"] = session_results(si, meta["drivers"], idx)
             sp = self.ir["SplitTimeInfo"] or {}
             meta["sectors"] = [float(x.get("SectorStartPct", 0)) for x in sp.get("Sectors", [])]
@@ -138,6 +140,9 @@ class IRacingReader:
                 "position": self._get("PlayerCarPosition"),
                 "class_position": self._get("PlayerCarClassPosition"),
                 "session_num": session_num,
+                "session_time": self._get("SessionTime"),
+                "incidents": self._get("PlayerCarMyIncidentCount"),
+                "team_incidents": self._get("PlayerCarTeamIncidentCount"),
                 "time_remain": self._get("SessionTimeRemain"),
                 "laps_remain": None if laps_remain is None or laps_remain >= 32767 else laps_remain,
                 "gaps": _class_gaps(idx, f2, pos, meta.get("drivers", {})),
@@ -145,6 +150,15 @@ class IRacingReader:
             }
         finally:
             ir.unfreeze_var_buffer_latest()
+
+
+def _incident_limit(v):
+    """'17' → 17, 'unlimited' → None"""
+    try:
+        n = int(str(v).strip())
+        return n if n > 0 else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _t(v):
@@ -298,7 +312,8 @@ class SimReader:
     def meta(self):
         return {"track": "SIM - Nurburgring Combined", "car": "Ferrari 296 GT3 (SIM)",
                 "track_length_m": self.TRACK_M, "tank_l": self.TANK_L,
-                "sectors": [0.0, 0.33, 0.66], "drivers": self.drivers, "player_idx": 0}
+                "sectors": [0.0, 0.33, 0.66], "drivers": self.drivers, "player_idx": 0,
+                "incident_limit": 17}
 
     def request_pit(self, add_l):
         """다음 랩 끝에 피트 (엔진이 피트 랩에 호출)."""
@@ -382,10 +397,20 @@ class SimReader:
             "lap_last_time": self.last_lap_time,
             "lap_best_time": self.last_lap_time,
             "on_pit_road": on_pit,
+            "session_time": self.sim_t,
+            "incidents": self._sim_incidents(dt),
+            "team_incidents": None,
             "time_remain": max(self.race_s - self.sim_t, 0.0),
             "laps_remain": None,
             "gaps": None,
         }
+
+    def _sim_incidents(self, dt):
+        """가짜 인시던트: 평균 4분(게임 시간)에 한 번 1x·2x·4x."""
+        self.inc = getattr(self, "inc", 0)
+        if random.random() < dt / 240:
+            self.inc += random.choice([1, 1, 2, 4])
+        return self.inc
 
     def _sim_cars(self, me_pit):
         everyone = [(0, self.lap_completed, self.pct, me_pit, self.last_lap_time, self.last_lap_time)] + \

@@ -19,6 +19,23 @@ def fmt_lap_time(t):
     return f"{int(t // 60)}:{t % 60:04.1f}"
 
 
+def incident_message(add, n, team_n=None, meta=None):
+    """'인시던트 2개 늘었어, 지금 6개. 조심하자.' (한도가 가까우면 남은 개수)"""
+    meta = meta or {}
+    limit = meta.get("incident_limit")
+    count = team_n if (meta.get("team_racing") and team_n is not None) else n
+    who = "팀 " if (meta.get("team_racing") and team_n is not None) else ""
+    msg = f"인시던트 {add}개 늘었어, 지금 {who}{count}개."
+    left = (limit - count) if limit else None
+    if left is not None and left <= 0:
+        return msg + " 한도 넘었어. 페널티 확인해."
+    if left is not None and left <= 4:
+        return msg + f" 한도까지 {left}개 남았어. 무리하지 마."
+    if add >= 4:
+        return msg + " 숨 한번 쉬고 다음 코너부터 깔끔하게."
+    return msg + " 조심하자."
+
+
 class Engine:
     def __init__(self, reader, cfg, voice):
         self.reader = reader
@@ -176,8 +193,9 @@ class Engine:
         self.voice.say(text, urgent)
 
     def _callouts(self, s, res, finished):
-        """자동으로 말하는 알림. 설정 창 '자동 음성' 탭에서 켠 것만 말함 (기본은 전부 꺼짐)."""
+        """자동으로 말하는 알림. 설정 창 '자동 음성' 탭에서 켠 것만 말함 (인시던트 말고는 기본 꺼짐)."""
         self._auto_briefing()
+        self._incident_callout(s)
         lap, pct = s["lap"], s["lap_dist_pct"]
         if not res.get("ok"):
             return
@@ -211,6 +229,28 @@ class Engine:
                 self._fuel_ok_counter += 1
                 if self._fuel_ok_counter % 3 == 1:
                     self.voice.say(f"연료 좋아. 지난 랩 {used:.2f}리터, 목표 {target:.2f}.")
+
+    INC_SETTLE_S = 2.5          # 인시던트가 연달아 붙는 경우(1x → 2x → 4x) 다 붙은 뒤 한 번만 말함
+
+    def _incident_callout(self, s):
+        """인시던트가 늘면 짧게 '조심하자'. 한도가 가까우면 남은 개수도."""
+        n = s.get("incidents")
+        if n is None:
+            return
+        key = (s.get("session_num"), (self.meta or {}).get("subsession_id"))
+        now = time.time()
+        if getattr(self, "_inc_key", None) != key or n < getattr(self, "_inc_said", 0):
+            self._inc_key, self._inc_said, self._inc_seen, self._inc_at = key, n, n, now   # 새 세션: 지금 값부터
+            return
+        if n != self._inc_seen:
+            self._inc_seen, self._inc_at = n, now
+            return
+        if n <= self._inc_said or now - self._inc_at < self.INC_SETTLE_S:
+            return
+        add, self._inc_said = n - self._inc_said, n
+        if not self.cfg.get("voice_auto_incidents", True):
+            return
+        self.voice.say(incident_message(add, n, s.get("team_incidents"), self.meta or {}))
 
     def _auto_briefing(self):
         """정기 브리핑: 설정한 초마다 브리핑 (0이면 끔)."""
@@ -367,6 +407,8 @@ class Engine:
             "position": s.get("position"), "class_position": s.get("class_position"),
             "time_remain_min": round((s.get("time_remain") or 0) / 60, 1),
             "fuel_l": round(s["fuel"], 2) if s.get("fuel") is not None else None,
+            "incidents": {"mine": s.get("incidents"), "team": s.get("team_incidents") if meta.get("team_racing") else None,
+                          "limit": meta.get("incident_limit")},
             "live_gaps": self._live_with_pace(v["live"], meta),   # 실시간 간격 + 각 차 페이스(avg5_s)
             "gap_trend": v["gap_trend"],     # 같은 클래스 앞/뒤차: 최근 30초 간격 변화. 음수 = 좁혀지는 중
             "track_trend": v["track_trend"],  # 트랙 위 바로 앞/뒤 차: 최근 30초 간격 변화

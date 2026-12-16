@@ -38,6 +38,9 @@ class FuelModel:
         self.full_rate_samples = []    # 풀스로틀 때 연료 소모율 (L/s)
         self._lift = None
         self.pending_lap_time = None
+        # 실시간 추정: 완전한 랩이 없어도 '달린 거리 ÷ 쓴 연료'로 랩당 소모량·랩타임을 계산
+        self.live_chunks = []          # [거리(랩), 연료(L), 시간(초)] — 0.02랩씩 묶음
+        self._live_prev = None         # (lap_completed + pct, fuel, session_time)
 
     def set_car_track(self, track, car):
         if track == self.track and car == self.car:
@@ -82,6 +85,8 @@ class FuelModel:
                 seg = min(int(pct * SEGMENTS), SEGMENTS - 1)
                 self.seg_fuel[seg] += used
         self.prev_fuel = fuel
+
+        self._live_update(s, fuel, completed + pct)
 
         # 풀스로틀 연료 소모율 표본
         if s["throttle"] > 0.97 and s["fuel_use_lps"] > 0 and not s["on_pit_road"]:
@@ -143,6 +148,45 @@ class FuelModel:
         return finished
 
     _was_full = False
+    LIVE_WINDOW_LAPS = 2.0         # 최근 2랩 거리만 봄 (세이브·피트 후 바뀐 걸 빨리 반영)
+
+    def _live_update(self, s, fuel, dist):
+        """한 번 들어올 때마다 지난번과 비교해 달린 거리·쓴 연료·걸린 시간을 쌓음.
+        피트·가라지·순간이동(리셋·견인)·주유는 빼고, 트랙 위에서 실제로 달린 것만."""
+        t = s.get("session_time")
+        prev, self._live_prev = self._live_prev, (dist, fuel, t)
+        if prev is None or s.get("on_pit_road") or not s.get("driving", True):
+            return
+        d = dist - prev[0]
+        used = prev[1] - fuel
+        dt = (t - prev[2]) if (t is not None and prev[2] is not None) else None
+        if not (0 < d < 0.05) or not (0 <= used < 1.0):        # 멈춤·리셋·견인·주유
+            return
+        if dt is not None and not (0 < dt < 30):
+            dt = None
+        ch = self.live_chunks
+        if ch and ch[-1][0] < 0.02:
+            ch[-1][0] += d
+            ch[-1][1] += used
+            ch[-1][2] = None if (ch[-1][2] is None or dt is None) else ch[-1][2] + dt
+        else:
+            ch.append([d, used, dt])
+        total = sum(c[0] for c in ch)
+        while ch and total - ch[0][0] >= self.LIVE_WINDOW_LAPS:
+            total -= ch.pop(0)[0]
+
+    def live_estimate(self, min_laps=0.25):
+        """{'per_lap': L, 'lap_time': 초, 'laps': 계산에 쓴 거리} — 달린 거리가 min_laps 미만이면 None."""
+        dist = sum(c[0] for c in self.live_chunks)
+        if dist < min_laps:
+            return None
+        used = sum(c[1] for c in self.live_chunks)
+        if used <= 0:
+            return None
+        timed = [c for c in self.live_chunks if c[2]]
+        tdist = sum(c[0] for c in timed)
+        lap_time = sum(c[2] for c in timed) / tdist if tdist >= min_laps else None
+        return {"per_lap": used / dist, "lap_time": lap_time, "laps": round(dist, 2)}
 
     def add_remote_lap(self, lap):
         """팀원이 달린 랩을 내 기록에도 넣음 (같은 트랙·같은 차일 때만)."""
@@ -198,11 +242,22 @@ class FuelModel:
         hist_all = [l["fuel_used"] for l in self.history.get("laps", []) if l.get("fuel_used")]
         quali = [l["fuel_used"] for l in self.history.get("laps", [])
                  if l.get("session_type") in ("Qualify", "Lone Qualify", "Open Qualify") and l.get("fuel_used")]
-        avg = sum(cur) / len(cur) if cur else (sum(hist_all[-10:]) / len(hist_all[-10:]) if hist_all else None)
+        live = self.live_estimate()
+        if cur:
+            avg, src = sum(cur) / len(cur), "이번 세션"
+        elif live and live["laps"] >= 0.5:               # 반 랩만 달려도 지금 주행으로 계산
+            avg, src = live["per_lap"], f"실시간 추정 ({live['laps']:.1f}랩)"
+        elif hist_all:
+            avg, src = sum(hist_all[-10:]) / len(hist_all[-10:]), "지난 기록"
+        elif live:
+            avg, src = live["per_lap"], f"실시간 추정 ({live['laps']:.1f}랩)"
+        else:
+            avg, src = None, None
         last5 = cur[-5:]
         return {
             "avg": avg,
-            "avg_source": "이번 세션" if cur else ("지난 기록" if hist_all else None),
+            "avg_source": src,
+            "live": live,
             "last5": sum(last5) / len(last5) if last5 else None,
             "quali": sum(quali[-5:]) / len(quali[-5:]) if quali else None,
             "last_lap": self.laps[-1] if self.laps else None,
@@ -217,6 +272,9 @@ class FuelModel:
         hist = [l["fuel_used"] for l in self.history.get("laps", [])
                 if l.get("fuel_used") and not l.get("saving")
                 and l.get("session_type") not in ("Qualify", "Lone Qualify", "Open Qualify")][-5:]
+        live = self.live_estimate(0.5)
+        if live:                                          # 완전한 랩이 없어도 지금 주행 기준
+            return live["per_lap"]
         if hist:
             return sum(hist) / len(hist)
         a = self.averages()
@@ -224,9 +282,16 @@ class FuelModel:
 
     def lap_time_avg(self):
         times = [l["lap_time"] for l in self.valid_laps() if l.get("lap_time")]
-        if not times:
-            times = [l["lap_time"] for l in self.history.get("laps", []) if l.get("lap_time")][-10:]
-        return sum(times[-5:]) / len(times[-5:]) if times else None
+        if times:
+            return sum(times[-5:]) / len(times[-5:])
+        live = self.live_estimate(0.5)
+        if live and live.get("lap_time"):                 # 달린 거리·시간으로 추정
+            return live["lap_time"]
+        times = [l["lap_time"] for l in self.history.get("laps", []) if l.get("lap_time")][-10:]
+        if times:
+            return sum(times[-5:]) / len(times[-5:])
+        live = self.live_estimate()
+        return live.get("lap_time") if live else None
 
     def zones(self):
         """브레이킹 구간 목록 (랩 순서대로 T1, T2...)."""

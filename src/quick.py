@@ -150,6 +150,19 @@ def answer(question, ctx):
     live = ctx.get("live_gaps") or {}
     pace_words = r"페이스|빨라|느려|빠르|느리|랩타임|따라잡|좁혀|벌어"
 
+    # ---- 인시던트
+    if re.search(r"인시던트|인시|사고점수|사고몇|몇엑스|몇x", q):
+        inc = ctx.get("incidents") or {}
+        n = inc.get("team") if inc.get("team") is not None else inc.get("mine")
+        if n is None:
+            return None
+        who = "팀 " if inc.get("team") is not None else ""
+        t = f"{who}인시던트 {n}개야."
+        if inc.get("limit"):
+            left = inc["limit"] - n
+            t += f" 한도 {inc['limit']}개, {max(left, 0)}개 남았어." if left > 0 else f" 한도 {inc['limit']}개 넘었어."
+        return t
+
     # ---- 전략 추천 (짧고 명확하게: "풀푸시 추천. 피트는 13랩 뒤, 21랩 끝.")
     if re.search(r"전략|작전|어떻게달려|어떻게할까|푸시할까|아껴야|세이브해야", q) \
             and not re.search(r"왜|이유|설명|바꿔|바꾸|로해|으로해|로가|으로가|비교|차이", q):
