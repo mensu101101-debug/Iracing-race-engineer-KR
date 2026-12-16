@@ -92,62 +92,64 @@ def _pct(text, default):
 
 
 class ScrollTab:
-    """탭 하나: 내용이 창보다 길면 오른쪽 스크롤바 + 마우스 휠로 스크롤."""
+    """탭 하나: 내용이 창보다 길면 오른쪽 스크롤바 + 마우스 휠로 스크롤.
+
+    Canvas에 위젯을 넣는 방식은 Windows(특히 큰 화면)에서 일부만 그려지고 빈칸으로 보이는 문제가 있어서,
+    평범한 Frame 안에 내용 Frame을 place로 놓고 위아래로 움직이는 방식으로 바꿈 (보통 위젯처럼 그려짐)."""
+
+    STEP = 40                                  # 마우스 휠 한 칸에 움직이는 픽셀
 
     def __init__(self, parent):
-        self.canvas = tk.Canvas(parent, bg=BG, highlightthickness=0, bd=0)
-        self.bar = ttk.Scrollbar(parent, orient="vertical", command=self.canvas.yview,
-                                 style="TRL.Vertical.TScrollbar")
-        self.canvas.configure(yscrollcommand=self._on_scroll)
+        self.bar = ttk.Scrollbar(parent, orient="vertical", command=self._yview, style="TRL.Vertical.TScrollbar")
         self.bar.pack(side="right", fill="y")
-        self.canvas.pack(side="left", fill="both", expand=True)
+        # 이름은 예전처럼 canvas (창 크기 맞추는 코드에서 씀) — 실제로는 잘라서 보여 주는 틀
+        self.canvas = self.view = tk.Frame(parent, bg=BG, width=400, height=300, bd=0, highlightthickness=0)
+        self.view.pack(side="left", fill="both", expand=True)
+        self.inner = tk.Frame(self.view, bg=BG, padx=6, pady=8)
+        self.inner.place(x=0, y=0, relwidth=1.0)     # 높이는 내용이 원하는 만큼 (자동)
+        self.off = 0
         self.fits = True
-        self.inner = tk.Frame(self.canvas, bg=BG, padx=6, pady=8)
-        self._win = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
-        self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self.canvas.bind("<Configure>", self._fit_width)
-        for w in (self.canvas, self.inner):
-            w.bind("<Enter>", lambda e: self._wheel(True))
-            w.bind("<Leave>", lambda e: self._wheel(False))
+        self.inner.bind("<Configure>", lambda e: self._update())
+        self.view.bind("<Configure>", lambda e: self._update())
 
-    def _on_scroll(self, first, last):
-        self.bar.set(first, last)
-        self.fits = float(first) <= 0.0 and float(last) >= 1.0
+    def _sizes(self):
+        return max(1, self.view.winfo_height()), max(1, self.inner.winfo_reqheight())
 
-    def _fit_width(self, e):
-        w = max(e.width, self.inner.winfo_reqwidth())
-        if w != getattr(self, "_last_w", None):
-            self._last_w = w
-            self.canvas.itemconfigure(self._win, width=w)
-
-    def redraw(self):
-        """윈도우에서 스크롤 칸 안의 위젯이 안 그려지는 문제 대비: 맨 위로 + 강제로 다시 그리기."""
+    def _update(self):
         try:
-            self.canvas.yview_moveto(0)
-            w = self.canvas.winfo_width()
-            self.canvas.itemconfigure(self._win, width=w + 1)
-            self.canvas.update_idletasks()
-            self.canvas.itemconfigure(self._win, width=max(w, self.inner.winfo_reqwidth()))
-            self._last_w = None
-            for child in self.inner.winfo_children():
-                child.update_idletasks()
-            self.inner.event_generate("<Expose>")
+            vh, ih = self._sizes()
+            max_off = max(0, ih - vh)
+            self.off = int(min(max(0, self.off), max_off))
+            self.fits = max_off == 0
+            self.inner.place_configure(y=-self.off)
+            self.bar.set(self.off / ih, min(1.0, (self.off + vh) / ih))
         except tk.TclError:
             pass
 
-    def _wheel(self, on):
-        if on:
-            self.canvas.bind_all("<MouseWheel>", self._scroll)                 # Windows
-            self.canvas.bind_all("<Button-4>", lambda e: self.canvas.yview_scroll(-3, "units"))   # 리눅스
-            self.canvas.bind_all("<Button-5>", lambda e: self.canvas.yview_scroll(3, "units"))
-        else:
-            self.canvas.unbind_all("<MouseWheel>")
-            self.canvas.unbind_all("<Button-4>")
-            self.canvas.unbind_all("<Button-5>")
+    def _yview(self, *args):
+        vh, ih = self._sizes()
+        if args and args[0] == "moveto":
+            self.off = float(args[1]) * ih
+        elif args and args[0] == "scroll":
+            n = int(args[1])
+            self.off += n * (self.STEP if args[2] == "units" else int(vh * 0.9))
+        self._update()
 
-    def _scroll(self, e):
+    def scroll(self, notches):
         if not self.fits:
-            self.canvas.yview_scroll(int(-e.delta / 120) * 3, "units")
+            self._yview("scroll", notches, "units")
+
+    def redraw(self, top=True):
+        """다시 그리기 (새로고침). top=True면 맨 위로."""
+        try:
+            if top:
+                self.off = 0
+            self._update()
+            self.view.update_idletasks()
+            for w in (self.view, self.inner):
+                w.event_generate("<Expose>")
+        except tk.TclError:
+            pass
 
 
 class SetupWizard:
@@ -204,6 +206,7 @@ class SetupWizard:
         self.nb.pack(fill="both", expand=True, padx=16, pady=10)
         self.tabs = {}
         self.scrolls = []
+        self._tab_ms = {}
         for key, title, build in (("ai", "  AI 키  ", self._tab_ai), ("hotkey", "  단축키  ", self._tab_hotkeys),
                                   ("sound", "  소리  ", self._tab_sound), ("auto", "  자동 음성  ", self._tab_auto),
                                   ("mic", "  마이크  ", self._tab_mic), ("words", "  단어집  ", self._tab_words),
@@ -214,7 +217,9 @@ class SetupWizard:
             self.tabs[key] = outer
             sc = ScrollTab(outer)                # 탭 내용이 창보다 길면 스크롤
             self.scrolls.append(sc)
+            t_tab = _t.perf_counter()
             build(sc.inner)
+            self._tab_ms[key] = (_t.perf_counter() - t_tab) * 1000
         if tab in self.tabs:
             self.nb.select(self.tabs[tab])
         r.protocol("WM_DELETE_WINDOW", self.close)
@@ -228,14 +233,31 @@ class SetupWizard:
         try:
             import diag
             diag.log(f"설정 창 열기 {(_t.perf_counter() - self._t_open) * 1000:.0f}ms · 창 {r.winfo_width()}x{r.winfo_height()}"
-                     f" · 화면 {r.winfo_screenwidth()}x{r.winfo_screenheight()}")
+                     f" · 화면 {r.winfo_screenwidth()}x{r.winfo_screenheight()} · 탭별 "
+                     + ", ".join(f"{k} {v:.0f}" for k, v in self._tab_ms.items()))
         except Exception:
             pass
+        r.bind("<MouseWheel>", self._on_wheel)                                  # Windows
+        r.bind("<Button-4>", lambda e: self._on_wheel(None, 1))                  # 리눅스
+        r.bind("<Button-5>", lambda e: self._on_wheel(None, -1))
         r.bind("<F5>", lambda e: self.refresh())
         r.bind("<Control-r>", lambda e: self.refresh())
         SetupWizard.instances.append(self)
         self.nb.bind("<<NotebookTabChanged>>", lambda e: self._redraw_soon())
         self._redraw_soon()
+
+    def _on_wheel(self, e, direction=None):
+        try:
+            if e is not None and e.widget.winfo_class() in ("TCombobox", "Scale", "Listbox", "Text"):
+                return                                   # 목록·슬라이더 위에서는 그 위젯이 휠을 씀
+        except Exception:
+            pass
+        d = direction if direction is not None else (1 if e.delta > 0 else -1)
+        try:
+            cur = self.nb.index(self.nb.select())
+            self.scrolls[cur].scroll(-d * 3)
+        except (tk.TclError, IndexError):
+            pass
 
     @staticmethod
     def _safe(fn):
@@ -267,7 +289,7 @@ class SetupWizard:
             except tk.TclError:
                 return
             if 0 <= cur < len(self.scrolls):
-                self.scrolls[cur].redraw()
+                self.scrolls[cur].redraw(top=False)
         for ms in (30, 200, 600):
             self.root.after(ms, go)
 
