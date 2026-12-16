@@ -3,7 +3,12 @@
 찍은 사진은 Actions 실행 결과의 'settings-screenshots'에 올라감."""
 import os
 import sys
-import time
+
+for _s in (sys.stdout, sys.stderr):          # 윈도우 콘솔이 한국어를 못 찍어서 멈추는 것 방지
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 os.makedirs("shots", exist_ok=True)

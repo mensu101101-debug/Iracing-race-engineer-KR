@@ -1,0 +1,32 @@
+name: Settings screenshots (Windows)
+
+# 설정 창이 Windows에서 제대로 그려지는지 화면을 찍어 확인 (릴리스는 안 만듦).
+on:
+  push:
+    branches: [main]
+    paths: ["src/setup_wizard.py", "tools/**", ".github/workflows/screenshots.yml"]
+  workflow_dispatch:
+
+jobs:
+  shots:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Take screenshots
+        timeout-minutes: 3
+        run: python tools/win_settings_shot.py
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: settings-screenshots
+          path: shots/
+          if-no-files-found: ignore
