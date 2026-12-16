@@ -23,8 +23,8 @@ jobs:
       - name: Take screenshots
         timeout-minutes: 3
         run: |
-          python tools/win_settings_shot.py
-          python tools/win_settings_shot.py --wheel
+          python tools/win_real_flow.py
+          python tools/win_real_flow.py --dpi150
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
