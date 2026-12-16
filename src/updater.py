@@ -91,18 +91,48 @@ def download_and_install(info, progress=None):
         raise RuntimeError(f"받은 파일 안에 {EXE_NAME}.exe가 없음")
     src = exe.parent
     bat = tmp / "apply_update.bat"
-    bat.write_text(
+    log = tmp / "update_log.txt"
+    bat.write_text(make_script(src, APP_DIR, os.getpid(), log), encoding="utf-8")
+    subprocess.Popen(["cmd", "/c", str(bat)], creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+    return True
+
+
+def make_script(src, app_dir, pid, log):
+    """프로그램이 꺼질 때까지 기다렸다가 새 파일로 바꾸고 다시 켜는 배치 파일 내용.
+    - 내 프로그램(pid)이 꺼질 때까지 최대 60초 기다림 (안 꺼져도 60초 뒤엔 진행)
+    - 앱 폴더 맨 위의 config.json(키·설정)과 data 폴더(주행 기록)는 건드리지 않음
+      (이름이 같은 파일·폴더가 프로그램 부품 안에 있어도 그건 정상적으로 바뀜)
+    - 파일이 잠겨 있으면 1초 간격으로 5번만 다시 시도 (예전엔 끝없이 기다릴 수 있었음)
+    - 복사에 실패하면 창을 닫지 않고 안내를 보여 줌"""
+    exe = Path(app_dir) / f"{EXE_NAME}.exe"
+    return (
         "@echo off\r\n"
         "chcp 65001 >nul\r\n"
         f"echo {APP_NAME} 업데이트 중... 이 창은 자동으로 닫혀요.\r\n"
+        "set n=0\r\n"
         ":wait\r\n"
-        f'tasklist /FI "PID eq {os.getpid()}" 2>nul | find "{os.getpid()}" >nul\r\n'
-        "if not errorlevel 1 (timeout /t 1 /nobreak >nul & goto wait)\r\n"
-        f'robocopy "{src}" "{APP_DIR}" /E /XF config.json /XD data /NFL /NDL /NJH /NJS /NP >nul\r\n'
-        f'start "" "{APP_DIR / (EXE_NAME + ".exe")}"\r\n'
-        "exit\r\n", encoding="utf-8")
-    subprocess.Popen(["cmd", "/c", str(bat)], creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
-    return True
+        f'tasklist /FI "PID eq {pid}" /NH 2>nul | find " {pid} " >nul\r\n'
+        "if errorlevel 1 goto copy\r\n"
+        "set /a n+=1\r\n"
+        "if %n% GEQ 60 goto copy\r\n"
+        "ping -n 2 127.0.0.1 >nul\r\n"
+        "goto wait\r\n"
+        ":copy\r\n"
+        f'echo %date% %time% 복사 시작 >> "{log}"\r\n'
+        f'robocopy "{src}" "{app_dir}" /E /R:5 /W:1 /XF "{Path(src) / "config.json"}" /XD "{Path(src) / "data"}" '
+        f'/NP /NDL /NJH >> "{log}"\r\n'
+        "if errorlevel 8 goto fail\r\n"
+        f'echo %date% %time% 복사 끝 >> "{log}"\r\n'
+        f'start "" "{exe}"\r\n'
+        "exit\r\n"
+        ":fail\r\n"
+        f'echo %date% %time% 복사 실패 >> "{log}"\r\n'
+        "echo.\r\n"
+        "echo 업데이트 파일을 복사하지 못했어요. (프로그램이 아직 켜져 있거나 백신이 막았을 수 있어요)\r\n"
+        "echo 깃허브 Releases 페이지에서 새 zip을 받아 직접 덮어써 주세요. config.json과 data 폴더는 그대로 두세요.\r\n"
+        f'echo 기록: "{log}"\r\n'
+        "pause\r\n"
+        "exit\r\n")
 
 
 class UpdateDialog:

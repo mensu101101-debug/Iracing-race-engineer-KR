@@ -6,7 +6,7 @@ name: Build Windows EXE
 on:
   push:
     branches: [main]
-    paths-ignore: ["README.md", "RELEASE_NOTES.md", "LICENSE.txt", "tools/**", ".github/workflows/screenshots.yml"]
+    paths-ignore: ["README.md", "RELEASE_NOTES.md", "LICENSE.txt", "tools/**", ".github/workflows/screenshots.yml", ".github/workflows/update-test.yml"]
   workflow_dispatch:
 
 permissions:

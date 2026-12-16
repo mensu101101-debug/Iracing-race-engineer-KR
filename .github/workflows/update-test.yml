@@ -1,0 +1,21 @@
+name: Auto-update test (Windows)
+
+# 자동 업데이트가 실제 Windows에서 되는지 확인 (릴리스는 안 만듦).
+on:
+  push:
+    branches: [update-test]
+  workflow_dispatch:
+
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: New update script
+        run: python -u tools/win_update_test.py
+      - name: Old update script (v0.4.8 and earlier)
+        run: python -u tools/win_update_test.py --old
