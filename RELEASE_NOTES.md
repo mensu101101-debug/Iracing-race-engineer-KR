@@ -1,3 +1,25 @@
+## iRacing Race Engineer KR v0.4.7
+
+제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo
+
+### 고친 것
+- **설정 창 내용이 일부만 보이고 빈칸으로 보이던 문제** (Windows)
+  - 창을 다 만든 뒤 한 번에 보여 주고, 뜬 직후 · 탭을 바꿀 때마다 다시 그리게 수정
+  - 스크롤바가 보였다 숨었다 하면서 화면이 계속 다시 배치되던 것 수정
+
+### 새 기능: 화면 새로고침
+- 설정 창 왼쪽 아래 **⟳ 화면 새로고침** 버튼, 또는 설정 창에서 **F5** (Ctrl+R도 됨)
+- **새로고침 단축키** (기본 F19, 설정 → 단축키에서 키보드 키나 휠 버튼으로 바꾸기): 연료 창 · Relative · 무전 창 · 열려 있는 설정 창을 모두 다시 그림
+- 연료 창 오른쪽 클릭 → **화면 새로고침**
+- 창이 비어 보이거나 깨져 보이면 눌러 주세요
+
+### 이전 버전에서 올 때
+알림 창에서 "지금 업데이트"를 누르면 끝이에요.
+
+버그 제보: Discord @chiyokokutsuki
+
+---
+
 ## iRacing Race Engineer KR v0.4.6
 
 제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo

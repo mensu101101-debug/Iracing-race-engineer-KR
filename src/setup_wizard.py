@@ -45,6 +45,7 @@ HOTKEYS = [
     ("strategy_save", "전략: 세이브", "피트 1회 줄이기"),
     ("mute", "음성 끄기/켜기", ""),
     ("cover_toggle", "셋업 가림막", "OBS 가림막 직접 켜기/끄기"),
+    ("refresh", "화면 새로고침", "창이 비어 보이거나 깨져 보일 때 모든 창 다시 그리기"),
 ]
 FKEYS = [f"f{i}" for i in range(13, 25)]
 DEFAULT_VOICES = ["ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural", "ko-KR-SunHiNeural"]
@@ -100,6 +101,7 @@ class ScrollTab:
         self.canvas.configure(yscrollcommand=self._on_scroll)
         self.bar.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
+        self.fits = True
         self.inner = tk.Frame(self.canvas, bg=BG, padx=6, pady=8)
         self._win = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
         self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
@@ -110,15 +112,28 @@ class ScrollTab:
 
     def _on_scroll(self, first, last):
         self.bar.set(first, last)
-        # 다 보이면 스크롤바 숨김
-        if float(first) <= 0.0 and float(last) >= 1.0:
-            if self.bar.winfo_ismapped():
-                self.bar.pack_forget()
-        elif not self.bar.winfo_ismapped():
-            self.bar.pack(side="right", fill="y", before=self.canvas)
+        self.fits = float(first) <= 0.0 and float(last) >= 1.0
 
     def _fit_width(self, e):
-        self.canvas.itemconfigure(self._win, width=max(e.width, self.inner.winfo_reqwidth()))
+        w = max(e.width, self.inner.winfo_reqwidth())
+        if w != getattr(self, "_last_w", None):
+            self._last_w = w
+            self.canvas.itemconfigure(self._win, width=w)
+
+    def redraw(self):
+        """윈도우에서 스크롤 칸 안의 위젯이 안 그려지는 문제 대비: 맨 위로 + 강제로 다시 그리기."""
+        try:
+            self.canvas.yview_moveto(0)
+            w = self.canvas.winfo_width()
+            self.canvas.itemconfigure(self._win, width=w + 1)
+            self.canvas.update_idletasks()
+            self.canvas.itemconfigure(self._win, width=max(w, self.inner.winfo_reqwidth()))
+            self._last_w = None
+            for child in self.inner.winfo_children():
+                child.update_idletasks()
+            self.inner.event_generate("<Expose>")
+        except tk.TclError:
+            pass
 
     def _wheel(self, on):
         if on:
@@ -131,11 +146,21 @@ class ScrollTab:
             self.canvas.unbind_all("<Button-5>")
 
     def _scroll(self, e):
-        if self.bar.winfo_ismapped():
+        if not self.fits:
             self.canvas.yview_scroll(int(-e.delta / 120) * 3, "units")
 
 
 class SetupWizard:
+    instances = []                           # 열려 있는 설정 창 (새로고침 단축키용)
+
+    @classmethod
+    def refresh_all(cls):
+        for w in list(cls.instances):
+            try:
+                w.refresh()
+            except Exception:
+                pass
+
     def __init__(self, master=None, first_run=False, tab=None, voice=None, on_saved=None, on_cover_test=None,
                  wheel=None, classes_fn=None):
         self.path = ensure_config()
@@ -147,6 +172,7 @@ class SetupWizard:
         self.saved = False
         self.root = tk.Toplevel(master) if master else tk.Tk()
         r = self.root
+        r.withdraw()                         # 다 만들고 크기 맞춘 다음에 보여 줌 (윈도우 그리기 문제 방지)
         r.title(f"{APP_NAME} 설정")
         r.configure(bg=BG)
         r.resizable(True, True)              # 화면이 작거나 배율이 크면 크기를 바꿀 수 있게
@@ -162,7 +188,9 @@ class SetupWizard:
         # 저장·닫기 버튼은 창 맨 아래에 먼저 붙임 → 창이 작아도 절대 안 잘림
         btns = tk.Frame(r, bg=BG)
         btns.pack(side="bottom", fill="x", padx=20, pady=(0, 14))
-        tk.Label(btns, text="저장하면 실행 중인 프로그램에도 바로 적용돼요.", fg=DIM, bg=BG,
+        tk.Button(btns, text="⟳ 화면 새로고침 (F5)", command=self.refresh, bg="#333333", fg=FG, relief="flat",
+                  font=self.F(9), padx=8, pady=3).pack(side="left")
+        tk.Label(btns, text="  저장하면 실행 중인 프로그램에도 바로 적용돼요.", fg=DIM, bg=BG,
                  font=self.F(9)).pack(side="left")
         tk.Button(btns, text="저장", command=self.save, bg=ORANGE, fg="black", relief="flat",
                   font=self.F(11, "bold"), padx=18, pady=4).pack(side="right")
@@ -188,6 +216,40 @@ class SetupWizard:
             self.nb.select(self.tabs[tab])
         r.protocol("WM_DELETE_WINDOW", self.close)
         self._fit_to_screen()
+        r.deiconify()
+        r.lift()
+        r.bind("<F5>", lambda e: self.refresh())
+        r.bind("<Control-r>", lambda e: self.refresh())
+        SetupWizard.instances.append(self)
+        self.nb.bind("<<NotebookTabChanged>>", lambda e: self._redraw_soon())
+        self._redraw_soon()
+
+    def refresh(self):
+        """화면 새로고침: 모든 탭을 다시 그리고, 창 크기를 1픽셀 바꿨다 되돌려 윈도우가 통째로 다시 그리게 함."""
+        r = self.root
+        try:
+            for sc in self.scrolls:
+                sc.redraw()
+            r.update_idletasks()
+            w, h, x, y = r.winfo_width(), r.winfo_height(), r.winfo_x(), r.winfo_y()
+            r.geometry(f"{w + 1}x{h + 1}+{x}+{y}")
+            r.update_idletasks()
+            r.geometry(f"{w}x{h}+{x}+{y}")
+            self._redraw_soon()
+        except tk.TclError:
+            pass
+
+    def _redraw_soon(self):
+        """보이는 탭을 조금 뒤에 한 번 더 그림 (윈도우에서 빈 칸으로 보이는 것 방지)."""
+        def go():
+            try:
+                cur = self.nb.index(self.nb.select())
+            except tk.TclError:
+                return
+            if 0 <= cur < len(self.scrolls):
+                self.scrolls[cur].redraw()
+        for ms in (30, 200, 600):
+            self.root.after(ms, go)
 
     def _fit_to_screen(self):
         """창 크기를 화면 안에 맞춤 (Windows 배율 125%·150%여도 작업 표시줄 위로)."""
@@ -410,7 +472,7 @@ class SetupWizard:
             r = i * 2 + 1
             tk.Label(box, text=title, fg=FG, bg=PANEL, font=self.F(10, "bold"), width=12, anchor="w").grid(
                 row=r, column=0, sticky="w", pady=(6, 0))
-            cur = hk.get(key, {"cover_toggle": "f18"}.get(key, ""))
+            cur = hk.get(key, {"cover_toggle": "f18", "refresh": "f19"}.get(key, ""))
             values = FKEYS + ([cur] if cur and cur not in FKEYS else [])
             cb, var = self._combo(box, values, cur, width=10)
             cb.configure(state="normal")          # 직접 입력도 가능 (예: ctrl+alt+1)
@@ -1332,6 +1394,8 @@ class SetupWizard:
         self.close()
 
     def close(self):
+        if self in SetupWizard.instances:
+            SetupWizard.instances.remove(self)
         self.root.destroy()
 
     def run(self):

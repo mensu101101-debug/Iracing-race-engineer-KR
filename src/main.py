@@ -28,6 +28,9 @@ def load_config():
     return cfg
 
 
+REFRESH = [lambda: None]      # 화면 새로고침 (오버레이가 만들어진 뒤에 채워짐)
+
+
 def build_actions(engine, ai, voice):
     """단축키·휠 버튼이 부를 동작들."""
     return {
@@ -37,6 +40,7 @@ def build_actions(engine, ai, voice):
         "strategy_save": lambda: engine.set_strategy("save"),
         "mute": lambda: print("[음성] 음소거" if voice.toggle_mute() else "[음성] 켬"),
         "cover_toggle": engine.toggle_cover,
+        "refresh": lambda: REFRESH[0](),
     }
 
 
@@ -52,7 +56,7 @@ def setup_hotkeys(cfg, engine, ai, voice):
     except Exception:
         pass
     defaults = {"ask": "f13", "briefing": "f14", "strategy_push": "f15", "strategy_save": "f16",
-                "mute": "f17", "cover_toggle": "f18"}
+                "mute": "f17", "cover_toggle": "f18", "refresh": "f19"}
     hk = dict(defaults, **(cfg.get("hotkeys") or {}))      # 예전 config에 없는 키는 기본값으로
     actions = build_actions(engine, ai, voice)
     for name, fn in actions.items():
@@ -203,6 +207,14 @@ def main():
     from overlay import Overlay
     ov = Overlay(engine, voice, cfg, on_quit=lambda: os._exit(0))
     ov.on_toggle_cover = engine.toggle_cover
+
+    def refresh_all():
+        from setup_wizard import SetupWizard
+        ov.refresh_windows()
+        SetupWizard.refresh_all()
+        print("[화면] 새로고침")
+    REFRESH[0] = lambda: ov.root.after(0, refresh_all)
+    ov.on_refresh = refresh_all
     from team_window import TeamWindow
     team_win = TeamWindow(ov.root, engine, cfg,
                           make_node=lambda name, on_event: make_team_node(name, on_event))

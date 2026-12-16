@@ -34,6 +34,20 @@ jobs:
           $v = python -c "import sys; sys.path.insert(0, 'src'); import credits; print(credits.VERSION)"
           echo "VER=v$v" >> $env:GITHUB_ENV
 
+      - name: Settings window screenshots (Windows 그리기 확인)
+        continue-on-error: true
+        timeout-minutes: 3
+        run: python tools/win_settings_shot.py
+
+      - name: Upload screenshots
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: settings-screenshots
+          path: shots/
+          if-no-files-found: ignore
+
       - name: Build EXE (PyInstaller)
         run: >
           pyinstaller --noconfirm --onedir --console

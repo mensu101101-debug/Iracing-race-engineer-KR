@@ -102,12 +102,14 @@ class Overlay:
         self.menu.add_separator()
         self.menu.add_command(label="설정 (AI 키 · 단축키 · 소리 · 마이크)",
                               command=lambda: self.on_settings and self.on_settings())
+        self.menu.add_command(label="화면 새로고침", command=lambda: self.on_refresh and self.on_refresh())
         self.menu.add_command(label="업데이트 확인", command=lambda: self.on_check_update and self.on_check_update())
         self.menu.add_command(label="종료", command=self.quit)
         self.on_settings = None
         self.on_toggle_cover = None
         self.on_check_update = None
         self.on_team = None
+        self.on_refresh = None
         self._drag = (0, 0)
         from relative_window import RelativeWindow
         self.relative = RelativeWindow(root, engine, cfg, self.menu)
@@ -203,6 +205,27 @@ class Overlay:
                 self.v_save.configure(text=txt + ("" if w["enough"] else " …"))
             else:
                 self.v_save.configure(text="데이터 모으는 중")
+
+    def refresh_windows(self):
+        """화면 새로고침: 연료 창 · Relative · 무전 창을 다시 그림 (위치·크기는 그대로)."""
+        self.apply_theme()
+        wins = [self.root]
+        for name in ("relative", "radio"):
+            obj = getattr(self, name, None)
+            if obj is not None:
+                wins.append(obj.win)
+        for w in wins:
+            try:
+                if not w.winfo_viewable():
+                    continue
+                x, y = w.winfo_x(), w.winfo_y()
+                w.geometry(f"+{x + 1}+{y}")
+                w.update_idletasks()
+                w.geometry(f"+{x}+{y}")
+                w.attributes("-topmost", True)
+                w.lift()
+            except Exception:
+                pass
 
     def apply_theme(self):
         """설정 창에서 색을 바꾸면 바로 다시 칠함."""
