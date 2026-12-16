@@ -90,6 +90,19 @@ class CloudTTS:
         self.cache = {}
         self._gemini_model_ok = None
 
+    KEYS = {"gemini": ("gemini_api_key", "Gemini 키가 없어요 (설정 → AI 키 탭의 Gemini 칸)"),
+            "elevenlabs": ("elevenlabs_api_key", "ElevenLabs 키가 없어요 (설정 → 소리 → 목소리 엔진)"),
+            "typecast": ("typecast_api_key", "타입캐스트 키가 없어요 (설정 → 소리 → 목소리 엔진)")}
+
+    @classmethod
+    def missing_key(cls, c):
+        """고른 엔진에 필요한 키가 없으면 안내 문구, 있으면 None (인터넷 안 씀)."""
+        engine = c.get("voice_engine", "edge")
+        k = cls.KEYS.get(engine)
+        if k and not (c.get(k[0]) or "").strip():
+            return k[1]
+        return None
+
     def synth(self, text, c):
         engine = c.get("voice_engine", "edge")
         key = (engine, text, c.get("gemini_voice"), c.get("elevenlabs_voice_id"), c.get("typecast_voice_id"),

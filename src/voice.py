@@ -257,7 +257,12 @@ class Voice:
 
             # 더 자연스러운 목소리 엔진 (Gemini · ElevenLabs · 타입캐스트). 실패하면 아래 Edge로
             engine = c.get("voice_engine", "edge")
-            if engine != "edge" and (override is not None or time.time() >= cloud_off_until):
+            no_key = cloud.missing_key(c) if engine != "edge" else None
+            if no_key:                                   # 키가 없으면 매번 실패하지 말고 바로 Edge로 (안내는 한 번만)
+                if no_key != getattr(self, "_no_key_said", None):
+                    self._no_key_said = no_key
+                    print(f"[음성] {engine} 목소리를 고르셨는데 {no_key} → Edge 목소리로 말해요")
+            elif engine != "edge" and (override is not None or time.time() >= cloud_off_until):
                 try:
                     t0 = time.time()
                     out(*cloud.synth(text, c))

@@ -108,6 +108,35 @@ def _pace_answer(q, ctx, live):
     return t
 
 
+def _strategy_label(o):
+    stops = o.get("stops") or 0
+    kind = "세이브" if (o.get("saving_per_lap") or 0) > 0.005 else "풀푸시"
+    return kind, ("피트 없이 끝까지" if stops == 0 else f"피트 {stops}번")
+
+
+def _strategy_answer(ctx):
+    st = ctx.get("strategy") or {}
+    opts = {o.get("key"): o for o in st.get("options") or []}
+    cur = opts.get(st.get("current")) or opts.get(st.get("recommended"))
+    if not cur:
+        return None
+    kind, stops = _strategy_label(cur)
+    rec = opts.get(st.get("recommended"))
+    nxt = ctx.get("next_pit") or {}
+    n = cur.get("stops") or 0
+    if n and nxt.get("at_end_of_lap") is not None:
+        pit = f"다음 피트는 {nxt['laps_after_this_lap']}랩 뒤, {nxt['at_end_of_lap']}랩 끝."
+        pit = (f"피트 {n}번, " if n > 1 else "") + pit
+    elif n == 0 and (cur.get("saving_per_lap") or 0) > 0.005:
+        pit = f"피트 없이 끝까지, 랩당 {cur['saving_per_lap']:.2f}리터 아껴."
+    else:
+        pit = f"{stops}."
+    if rec and rec is not cur:
+        rkind, rstops = _strategy_label(rec)
+        return f"지금은 {kind}. {pit} 추천은 {rkind}, {rstops}."
+    return f"{kind} 추천. {pit}"
+
+
 def answer(question, ctx):
     """바로 대답할 수 있으면 문장을, 아니면 None (→ AI)."""
     q = _n(question)
@@ -120,6 +149,13 @@ def answer(question, ctx):
 
     live = ctx.get("live_gaps") or {}
     pace_words = r"페이스|빨라|느려|빠르|느리|랩타임|따라잡|좁혀|벌어"
+
+    # ---- 전략 추천 (짧고 명확하게: "풀푸시 추천. 피트는 13랩 뒤, 21랩 끝.")
+    if re.search(r"전략|작전|어떻게달려|어떻게할까|푸시할까|아껴야|세이브해야", q) \
+            and not re.search(r"왜|이유|설명|바꿔|바꾸|로해|으로해|로가|으로가|비교|차이", q):
+        sa = _strategy_answer(ctx)
+        if sa:
+            return sa
 
     # ---- 다른 차 페이스 (앞차·뒤차·선두·"21번")
     pa = _pace_answer(q, ctx, live)

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """AI 레이스 엔지니어: 버튼 → 녹음 → 음성인식(Whisper, 내 PC) → Claude → 한국어 음성 대답."""
 
+import re
 import json
 import os
 import threading
@@ -88,6 +89,23 @@ def compact_context(ctx):
                                                 "time_loss_s", "risk_penalty_s", "next_pit_lap")}
                          for o in st.get("options", [])]
         c["strategy"] = st
+    # 간격 변화는 숫자 대신 말로 (AI가 +/− 방향을 헷갈리거나 영어 이름을 읽어 버리는 것 방지)
+    trends = {}
+    for key, scope in (("gap_trend", "클래스"), ("track_trend", "트랙 위")):
+        tr = c.pop(key, None) or {}
+        for side, who in (("ahead", "앞차"), ("behind", "뒤차")):
+            ch = tr.get(f"{side}_change_s")
+            if ch is None:
+                continue
+            sec = tr.get("over_seconds") or tr.get(f"{side}_over_seconds") or 30
+            if abs(ch) < 0.1:
+                trends[f"{scope} {who}"] = f"최근 {sec}초 동안 거의 그대로"
+            elif ch < 0:
+                trends[f"{scope} {who}"] = f"최근 {sec}초 동안 {abs(ch):.1f}초 좁혀짐"
+            else:
+                trends[f"{scope} {who}"] = f"최근 {sec}초 동안 {ch:.1f}초 벌어짐"
+    if trends:
+        c["간격_변화"] = trends
     c["recent_laps"] = (c.get("recent_laps") or [])[-3:]
     if c.get("previous_events"):              # 예전 이벤트는 2개, 요점만
         evs = []
@@ -110,6 +128,36 @@ def compact_context(ctx):
 
 
 
+_KEY_WORDS = {
+    "gap_trend": "간격 변화", "track_trend": "간격 변화", "live_gaps": "간격", "next_pit": "다음 피트",
+    "my_pace": "내 페이스", "lap_stats_this_session": "이번 세션 기록", "where_to_save": "아낄 곳",
+    "class_leader": "클래스 선두", "overall_leader": "전체 선두", "ahead_in_class": "앞차", "behind_in_class": "뒤차",
+    "overall_ahead": "전체 앞차", "overall_behind": "전체 뒤차", "on_track_ahead": "트랙 앞차",
+    "on_track_behind": "트랙 뒤차", "laps_down": "랩 다운", "avg5": "최근 5랩 평균", "gap_s": "간격",
+}
+
+
+def clean_reply(text, max_sentences=2):
+    """AI 대답을 무전용으로 다듬기: 이모지·별표(강조)·괄호(메모)·영어 데이터 이름을 빼고 최대 2문장.
+    (별표를 그대로 두면 목소리가 '별표'까지 읽음)"""
+    from voice import strip_emoji
+    t = strip_emoji(text or "")
+    t = re.sub(r"\([^()]*\)|（[^（）]*）|\[[^\[\]]*\]", " ", t)          # 괄호 안 메모 ("이모지는 제외해" 등)
+    edge_l, edge_r = r"(?<![A-Za-z0-9_])", r"(?![A-Za-z0-9_])"          # 한글 조사가 바로 붙어도 찾게
+    for k, v in _KEY_WORDS.items():
+        t = re.sub(edge_l + re.escape(k) + edge_r, v, t)
+    t = re.sub(edge_l + r"[a-z]+(?:_[a-z0-9]+)+" + edge_r, " ", t)         # 남은 영어 데이터 이름
+    t = re.sub(r"[*`~]+|(?<!\w)_+|_+(?!\w)", "", t)                         # 강조 기호 (붙여서 지움)
+    t = re.sub(r"(?m)^\s*(?:[-•·#>]+|\d+[.)])\s*", "", t)                    # 목록·제목 기호
+    t = re.sub(r"([^.!?\s])\s*\n+\s*", r"\1. ", t)                          # 줄바꿈 → 문장 끝
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\s+([,.!?])", r"\1", t)
+    parts = re.split(r"(?<=[.!?])\s+", t)
+    if len(parts) > max_sentences:
+        t = " ".join(parts[:max_sentences])
+    return t
+
+
 def _err_detail(e):
     """오류 메시지 + 서버가 보낸 본문 (Gemini는 본문에 진짜 이유가 있음)."""
     text = str(e)
@@ -123,22 +171,24 @@ def _err_detail(e):
     return text.replace("\n", " ").replace("\n", " ")
 
 SYSTEM_PROMPT = """너는 TRL 레이싱의 레이스 엔지니어. iRacing 드라이버와 무전 중.
-말투: 한국어 반말, 1~2문장(최대 3). 음성으로 읽히니 이모지·기호·목록·괄호 금지. 연료 소수 둘째 자리 리터, 간격 소수 첫째 자리 초, 랩타임은 "8분 21초 4".
+말투: 한국어 반말, 레이스 중 무전이니 짧고 명확하게 1~2문장. 결론 먼저. 음성으로 읽히니 이모지·별표·기호·목록·괄호 금지. 연료 소수 둘째 자리 리터, 간격 소수 첫째 자리 초, 랩타임은 "8분 21초 4".
 [상황] JSON 숫자만 근거로. 없으면 "그건 데이터가 없어".
 간격(live_gaps, 실시간):
 - "앞차/뒤차" 또는 "클래스 앞차" = ahead_in_class/behind_in_class
 - "전체/전체 클래스/클래스 상관없이 앞차" = overall_ahead/overall_behind (모든 클래스 순서)
 - "트랙/바로 앞/보이는 차" = on_track_ahead[0]/on_track_behind[0]. laps +1 = 한 랩 앞선 차, -1 = 랩다운 차
-- in_pit true면 피트에 있다고 말해. 좁혀지는지는 gap_trend(클래스), track_trend(트랙). 음수 = 좁혀짐
+- in_pit true면 피트에 있다고 말해. 좁혀지는지 벌어지는지는 간격_변화에 이미 말로 적혀 있으니 그대로 써.
 랩 다운: class_leader(기본) / overall_leader("전체"). laps_down 0이면 같은 랩. on_track의 laps를 선두와의 차이로 쓰지 마.
 페이스: my_pace = 나(드라이버) 것. 다른 차는 그 차의 last(지난 랩)·best(베스트)·avg5(최근 5랩 평균). 둘을 절대 섞지 마.
 - "앞차/○○ 페이스 어때?" → 그 차 숫자를 먼저 ("앞차 지난 랩 8분 21초 4, 최근 5랩 평균 8분 22초 1, 베스트 8분 20초"), 그다음 나와 비교 ("너보다 평균 0.6초 빨라").
 피트: next_pit.laps_after_this_lap(몇 랩 뒤)와 at_end_of_lap(몇 번째 랩 끝)을 둘 다 말해. "13랩 뒤, 21랩 끝에 피트". 랩 번호를 남은 랩처럼 말하지 마.
 평균 랩타임: lap_stats_this_session(지금 세션, 깨끗한 랩만 평균). my_class.field_avg_s = 내 클래스 평균, top5 = 평균 빠른 순, me.rank_by_avg = 내 평균 순위. 예전 세션 평균은 previous_events[].pace.
 세션 기록: results_this_event(이번 이벤트의 연습·퀄리·레이스 결과), previous_events(예전 같은 트랙·차 이벤트). "지난 레이스 1등 랩타임" = 가장 최근 Race 세션의 p1_my_class.best_s (전체면 p1_overall), "가장 빠른 랩" = fastest_my_class. 없으면 기록이 없다고 해.
-전략: 안정적이면서 이득인 쪽. time_loss_s + risk_penalty_s 비교, 차이 작으면 덜 아끼는 쪽. "어디서 아껴?"는 where_to_save의 구간·몇 m 일찍 리프트·랩당 절약량.
+전략: 안정적이면서 이득인 쪽. time_loss_s + risk_penalty_s 비교, 차이 작으면 덜 아끼는 쪽.
+- "전략 추천" 질문 → 딱 이렇게: "풀푸시 추천. 피트는 13랩 뒤, 21랩 끝." 아끼라고 할 때만 "랩당 0.2리터, 2번 코너 50미터 일찍 리프트" 한 문장 추가. 이유·숫자 나열 금지. "어디서 아껴?"는 where_to_save의 구간·몇 m 일찍 리프트·랩당 절약량.
 전략 바꾸라면 set_strategy, 다른 절약량이 궁금하면 plan_fuel_saving 도구.
-실수 얘기엔 짧게 진정시키고 다음 할 일."""
+실수 얘기엔 짧게 진정시키고 다음 할 일.
+중요: 물어본 것만 대답해. 안 물어본 간격·연료 얘기 덧붙이지 마. 데이터 이름(영어 키)은 절대 소리 내 말하지 마. 별표·괄호·메모 금지. 최대 2문장."""
 
 TOOLS = [
     {
@@ -318,6 +368,7 @@ class AIEngineer:
     def reload(self):
         """AI 키·순서를 설정에서 다시 읽어 연결을 새로 만듦 (설정 창에서 저장하면 호출)."""
         cfg = self.cfg
+        self._paid_off = {}         # 크레딧 충전 후 저장하면 유료 AI 바로 다시 시도
         self.client = None          # Claude (전용 방식)
         self.oa = {}                # 이름 → OpenAI 호환 클라이언트 (Gemini, Groq, OpenRouter, 내 PC)
         self.recent = {}            # 이름 → 최근 요청 시각들 (분당 제한 관리)
@@ -455,6 +506,8 @@ class AIEngineer:
         self.recent[name] = hist
         return len(hist) < limit
 
+    _paid_off = {}        # 크레딧 없는 유료 AI → 잠시 안 씀 {이름: 다시 쓸 시각}
+
     def _answer_inner(self, question, messages):
         reply, last_err = None, None
         for name in self.order:
@@ -462,6 +515,8 @@ class AIEngineer:
                 if not self.client:
                     continue
             elif name not in self.oa:
+                continue
+            if self._paid_off.get(name, 0) > time.time():
                 continue
             if not self._under_rpm(name):
                 print(f"[AI] {name}: 최근 1분 요청 한도에 가까워서 이번엔 건너뜀")
@@ -473,6 +528,17 @@ class AIEngineer:
                     break
             except Exception as e:
                 last_err = e
+                low = _err_detail(e).lower()
+                if name in PREMIUM and any(k in low for k in ("credit balance", "insufficient_quota", "billing",
+                                                              "exceeded your current quota")):
+                    first = name not in self._paid_off
+                    self._paid_off[name] = time.time() + 1800
+                    label = "Claude" if name == "claude" else "ChatGPT"
+                    print(f"[AI] {label} 크레딧이 없어요 → 30분 동안 무료 AI로 대답해요 (충전하면 설정 저장 후 바로 다시 써요)")
+                    if first:
+                        self.voice.say(f"{label} 크레딧이 없어서 무료 AI로 대답할게.")
+                    last_err = None
+                    continue
                 print(f"[AI] {name} 실패 → 다음 AI로: {_err_detail(e)[:200]}")
             if not self.cfg.get("ai_fallback", True):
                 break
@@ -481,8 +547,7 @@ class AIEngineer:
                 self._explain_error(last_err)
             return
         if reply:
-            from voice import strip_emoji
-            reply = strip_emoji(reply)
+            reply = clean_reply(reply)
         if reply:
             self.voice.say(reply)
             # 다음 질문에는 상황 JSON 없이 질문/대답만 남김 (짧게)
