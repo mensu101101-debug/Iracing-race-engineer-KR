@@ -94,4 +94,15 @@ def live_gaps(s, meta, n_track=3):
         cls_leader = p1[0] if p1 else (max(class_cars, key=progress) if class_cars else None)
         out["class_leader"] = leader_info(cls_leader)
         out["overall_leader"] = leader_info(max(race_cars, key=progress))
+        # 전체(모든 클래스) 순서에서 바로 앞/뒤 차 — "전체 클래스에서 앞차 몇 초?"
+        order = sorted(race_cars, key=progress, reverse=True)
+        if me in order:
+            k = order.index(me)
+            out["overall_pos"] = k + 1
+            for key, j in (("overall_ahead", k - 1), ("overall_behind", k + 1)):
+                if 0 <= j < len(order):
+                    i = order[j]
+                    near, laps = _pair(cars, me, i, lap_time)
+                    total = near + laps * lap_time
+                    out[key] = dict(info(i, near, laps), gap_s=round(abs(total), 1))
     return out

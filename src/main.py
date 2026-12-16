@@ -181,7 +181,6 @@ def main():
 
     def apply_settings(new):
         """설정 창에서 저장 → 실행 중인 프로그램에 바로 반영 (음성·장치는 다음 말부터, 단축키·AI 키는 즉시)."""
-        old_whisper = cfg.get("whisper_model")
         cfg.update(new)                       # 엔진·음성·AI가 모두 같은 cfg를 보고 있음
         setup_hotkeys(cfg, engine, ai, voice)
         try:
@@ -190,8 +189,8 @@ def main():
             print(f"[설정] 색 적용 오류: {e}")
         if ai:
             ai.reload()
-            if new.get("whisper_model") != old_whisper and ai.stt is not None:
-                print("[설정] 음성인식 정확도는 프로그램을 다시 켜면 바뀌어")
+            # 음성인식 방식·마이크·대기 시간이 바뀌었을 수 있으니 다음 질문 때 새로 만듦
+            ai.recorder, ai.stt = None, None
         print("[설정] 적용 완료")
 
     # OBS 셋업 가림막 (브라우저 소스용 작은 웹서버)

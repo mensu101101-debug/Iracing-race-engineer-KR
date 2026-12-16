@@ -186,7 +186,9 @@ class Overlay:
                 color = self.T.c("good") if last_used <= p["target_per_lap"] + 0.03 else self.T.c("bad")
             self.v_target.configure(text=f"{f1(p['target_per_lap'])} / {f1(last_used)}", fg=color)
             if p["next_pit_lap"]:
-                self.v_pit.configure(text=f"{p['next_pit_lap']}랩 · {p['fuel_to_add']:.0f} L", fg=self.T.c("text"))
+                after = p["next_pit_lap"] - (s.get("lap") or 0)
+                when = "이번 랩" if after <= 0 else f"{after}랩 뒤 ({p['next_pit_lap']}랩)"
+                self.v_pit.configure(text=f"{when} · {p['fuel_to_add']:.0f} L", fg=self.T.c("text"))
             else:
                 self.v_pit.configure(text="없음", fg=self.T.c("text"))
             self.v_stint.configure(text=" / ".join(str(x) for x in p["stints"]) + f"  (체커 {res['final_lap']})")

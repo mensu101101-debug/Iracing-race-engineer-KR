@@ -435,7 +435,25 @@ class SetupWizard:
         self.mic_status = tk.Label(box, text="", fg=DIM, bg=PANEL, font=self.F(9))
         self.mic_status.grid(row=3, column=0, columnspan=4, sticky="w")
 
-        box = self._box(f, "음성인식 정확도", "medium은 더 정확하지만 대답이 1~2초 늦어지고, 처음 한 번 약 1.5GB를 더 받아요.")
+        STT = [("auto", "자동 (추천): Groq 키가 있으면 Groq, 없으면 내 PC"), ("groq", "Groq만 (빠르고 정확, 인터넷 필요)"),
+               ("local", "내 PC만 (인터넷 없이, 느리고 덜 정확)")]
+        self.stt_map = {t: k for k, t in STT}
+        box = self._box(f, "음성인식 방식", "Groq 음성인식은 큰 모델이라 웅얼거려도 잘 알아듣고 0.5초 안팎이에요. "
+                                         "AI 키 탭의 Groq 키를 같이 써요 (무료).")
+        cur = next((t for k, t in STT if k == c.get("stt_engine", "auto")), STT[0][1])
+        self.stt_cb, self.stt_var = self._combo(box, [t for _k, t in STT], cur, width=44)
+        self.stt_cb.grid(row=2, column=0, sticky="w", pady=(6, 0))
+        tk.Label(box, text="말이 끝나고 자동으로 녹음을 멈출 때까지 기다리는 시간", fg=DIM, bg=PANEL, font=self.F(9)).grid(
+            row=3, column=0, sticky="w", pady=(8, 0))
+        self.silence_scale = tk.Scale(box, from_=0.4, to=2.0, resolution=0.1, orient="horizontal", length=300,
+                                      bg=PANEL, fg=FG, troughcolor="#0E0E0E", highlightthickness=0, font=self.F(8))
+        self.silence_scale.set(float(c.get("mic_silence_seconds", 0.8)))
+        self.silence_scale.grid(row=4, column=0, sticky="w")
+        tk.Label(box, text="짧을수록 대답이 빨라요. 말하다 중간에 끊기면 늘리세요 (초)", fg=DIM, bg=PANEL,
+                 font=self.F(8)).grid(row=5, column=0, sticky="w")
+
+        box = self._box(f, "내 PC 음성인식 정확도", "Groq를 못 쓸 때 쓰는 내 PC 음성인식. medium은 더 정확하지만 1~2초 늦고, "
+                                                 "처음 한 번 약 1.5GB를 더 받아요.")
         self.whisper_cb, self.whisper_var = self._combo(box, ["small (기본, 빠름)", "medium (정확, 느림)"],
                                                         "medium (정확, 느림)" if c.get("whisper_model") == "medium"
                                                         else "small (기본, 빠름)", width=24)
@@ -926,6 +944,9 @@ class SetupWizard:
         self.cfg.update(self._sound_settings())
         self.cfg["audio_input_device"] = self.in_var.get()
         self.cfg["whisper_model"] = "medium" if self.whisper_var.get().startswith("medium") else "small"
+        if hasattr(self, "stt_var"):
+            self.cfg["stt_engine"] = self.stt_map.get(self.stt_var.get(), "auto")
+            self.cfg["mic_silence_seconds"] = round(float(self.silence_scale.get()), 1)
         self.cfg.update(self._cover_settings())
         self.cfg.update(self._auto_settings())
         self.cfg.update(self._color_settings())

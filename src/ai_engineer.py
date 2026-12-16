@@ -16,7 +16,7 @@ PROVIDERS = {
                "effort": "none", "rpm": 5},
     "groq": {"label": "Groq", "base_url": "https://api.groq.com/openai/v1", "key": "groq_api_key",
              "env": "GROQ_API_KEY",
-             "models": ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"],
+             "models": ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
              "effort": "low", "rpm": 30},
     "openrouter": {"label": "OpenRouter", "base_url": "https://openrouter.ai/api/v1", "key": "openrouter_api_key",
                    "env": "OPENROUTER_API_KEY", "models": ["openrouter/free"], "effort": None, "rpm": 20},
@@ -24,6 +24,72 @@ PROVIDERS = {
               "models": ["qwen3:4b"], "effort": None, "rpm": 999},
 }
 DEFAULT_ORDER = ["gemini", "groq", "openrouter", "claude", "local"]
+# 회사에서 서비스가 끝난 모델 (예전 config.json에 남아 있어도 건너뜀)
+RETIRED = {"llama-3.3-70b-versatile", "llama-3.1-8b-instant", "llama3-70b-8192", "llama3-8b-8192",
+           "llama-3.3-70b-specdec", "gemma2-9b-it", "mixtral-8x7b-32768"}
+GROQ_STT_MODEL = "whisper-large-v3-turbo"
+STT_PROMPT = ("라디오 체크. 클래스 앞차랑 몇 초 차이야? 전체 클래스에서 뒤차 몇 초야? 트랙 위 앞차 페이스 어때? "
+              "나 몇 랩 다운이야? 연료 몇 랩 남았어? 피트 언제 들어가? 박스 박스. 세이브할까 풀푸시할까? "
+              "지난 레이스 1등 랩타임 알려줘. 퀄리 폴 타임 몇이야?")
+
+
+def _round(v):
+    if isinstance(v, float):
+        return round(v, 2)
+    if isinstance(v, dict):
+        return {k: _round(x) for k, x in v.items() if x is not None and x != [] and x != {}}
+    if isinstance(v, list):
+        return [_round(x) for x in v]
+    return v
+
+
+def _slim_car(c, laps=True):
+    if not c:
+        return c
+    out = {"name": c.get("name"), "num": c.get("car_number"), "gap_s": c.get("gap_s"), "laps": c.get("laps"),
+           "pos": c.get("class_pos"), "last": c.get("last_lap_s"), "best": c.get("best_lap_s")}
+    if c.get("same_class") is False:
+        out["cls"] = c.get("class_short")
+    if c.get("in_pit"):
+        out["in_pit"] = True
+    if not out.get("laps") or not laps:          # 클래스·전체 앞뒤차에선 '랩 차이'가 헷갈려서 뺌
+        out.pop("laps", None)
+    return out
+
+
+def compact_context(ctx):
+    """AI에게 보낼 상황을 짧게 (토큰 = 속도 + 무료 한도). 이름·색·iRating 같은 건 뺌."""
+    c = dict(ctx)
+    live = c.get("live_gaps") or {}
+    if live:
+        slim = {}
+        for k in ("on_track_ahead", "on_track_behind"):
+            slim[k] = [_slim_car(x) for x in (live.get(k) or [])[:2]]
+        for k in ("ahead_in_class", "behind_in_class", "overall_ahead", "overall_behind"):
+            if live.get(k):
+                slim[k] = _slim_car(live[k], laps=False)
+        for k in ("class_leader", "overall_leader"):
+            L = live.get(k)
+            if L:
+                slim[k] = {x: L.get(x) for x in ("name", "car_number", "is_me", "laps_down", "behind_laps", "gap_s")}
+        if live.get("overall_pos"):
+            slim["overall_pos"] = live["overall_pos"]
+        c["live_gaps"] = slim
+    st = c.get("strategy")
+    if st:
+        st = dict(st)
+        st["options"] = [{k: o.get(k) for k in ("key", "name", "stops", "target_per_lap", "saving_per_lap",
+                                                "time_loss_s", "risk_penalty_s", "next_pit_lap")}
+                         for o in st.get("options", [])]
+        c["strategy"] = st
+    c["recent_laps"] = (c.get("recent_laps") or [])[-3:]
+    for k in ("sector_fuel_l", "pit_loss_s_setting", "team", "car", "track"):
+        c.pop(k, None)
+    for k in ("results_this_event",):
+        if c.get(k):
+            c[k] = c[k][-3:]
+    return _round(c)
+
 
 
 def _err_detail(e):
@@ -38,37 +104,21 @@ def _err_detail(e):
         text = f"{text} | {body}"
     return text.replace("\n", " ").replace("\n", " ")
 
-SYSTEM_PROMPT = """너는 TRL 레이싱(TorqueLINE Racing)의 레이스 엔지니어야. 드라이버는 지금 iRacing에서 운전 중이고, 너는 무전으로 말한다.
-
-말투와 길이
-- 한국어 반말, 실제 무전처럼 짧고 분명하게. 보통 1~2문장, 길어도 3문장.
-- 숫자는 반올림해서 말해: 연료는 소수 둘째 자리까지 리터, 간격은 소수 첫째 자리까지 초.
-- 이모지(😀👍✅🏁 같은 그림 문자)와 특수 기호는 절대 쓰지 마. 목록, 괄호 설명도 금지. 음성으로 읽힌다.
-
-판단 원칙
-- 아래 [현재 상황] JSON에 있는 숫자만 근거로 말해. 없는 정보는 지어내지 말고 "그건 데이터가 없어"라고 해.
-- 전략 추천 기준: 결과적으로 가장 안정적이면서 이득 보는 쪽. strategy.options의 time_loss_s(예상 손실 시간)와 risk_penalty_s(연료가 빠듯한 위험)를 같이 보고, 차이가 작으면 덜 아끼는 쪽을 골라.
-- "어디서 아껴?" 질문에는 where_to_save(또는 도구 결과)의 코너 이름, 몇 m 일찍 리프트, 랩당 절약량, 예상 손실 시간을 말해. 브레이킹 구간 이름이 T1, T2 형식이면 그대로 말하고 랩 몇 % 지점인지 덧붙여.
-- 간격 질문(앞차, 뒤차, 몇 초)에는 live_gaps를 써. 이건 지금 이 순간 트랙 위 실시간 간격이야.
-  · "앞차/뒤차"는 기본적으로 같은 클래스 순위 바로 앞/뒤(ahead_in_class, behind_in_class).
-  · "바로 앞에 보이는 차", "트랙에서 앞에 있는 차"는 on_track_ahead/behind의 첫 번째. laps가 +1이면 한 랩 앞선 차, -1이면 랩다운 차라서 순위 경쟁 상대가 아니야.
-  · in_pit가 true면 피트에 있는 차라고 말해.
-  · 좁혀지는지 물으면 gap_trend(음수 = 좁혀짐)를 보고, "랩당 몇 초 줄여야" 같은 질문은 남은 랩 수로 나눠서 계산해.
-- "나 몇 랩 뒤처졌어/몇 랩 다운이야/선두랑 몇 랩 차이야" 질문(백마커일 때):
-  · 기본은 같은 클래스 선두 기준 live_gaps.class_leader. laps_down = 몇 랩 다운(선두에게 따라잡힌 횟수), behind_laps = 소수 포함 차이, gap_s = 대략 몇 초 뒤.
-  · "전체 선두"라고 하면 live_gaps.overall_leader.
-  · laps_down이 0이면 "같은 랩이야, 선두랑 몇 초" 식으로, is_me가 true면 내가 선두라고 말해.
-  · on_track의 laps(-1 등)는 주변 차와의 차이일 뿐이라 선두와의 랩 차이로 쓰지 마.
-- 페이스 질문:
-  · 각 차의 last_lap_s(지난 랩), best_lap_s(베스트 랩)와 내 my_last_lap_s, my_best_lap_s를 비교해서 "앞차가 지난 랩 0.8초 빨라" 식으로 말해.
-  · "트랙 앞차/바로 앞에 보이는 차/앞에 있는 차"는 on_track_ahead[0], 그 차와의 간격 변화는 track_trend.
-  · "클래스 앞차/순위 앞차/경쟁 상대"는 ahead_in_class, 간격 변화는 gap_trend.
-  · 그냥 "앞차"라고만 하면 순위 경쟁 상대(ahead_in_class)로 보되, 트랙 위 앞차가 다른 차면 둘 다 짧게 말해도 돼.
-  · 랩타임은 "8분 21초 4"처럼 말하고, 차이는 "0.8초 빨라/느려"로.
-  · 지금 30초 사이 간격 변화로 따라잡는 속도도 말할 수 있어 (예: 30초에 0.4초 줄어듦 → 랩당 약 몇 초).
-- 시간 손실과 절약량은 추정치라는 걸 필요할 때만 짧게 말해.
-- 드라이버가 전략을 바꾸라고 하면 set_strategy 도구를 써. 다른 목표 절약량이 궁금하면 plan_fuel_saving 도구를 써.
-- 드라이버 멘탈도 챙겨. 실수 얘기가 나오면 짧게 진정시키고 다음 할 일을 말해."""
+SYSTEM_PROMPT = """너는 TRL 레이싱의 레이스 엔지니어. iRacing 드라이버와 무전 중.
+말투: 한국어 반말, 1~2문장(최대 3). 음성으로 읽히니 이모지·기호·목록·괄호 금지. 연료 소수 둘째 자리 리터, 간격 소수 첫째 자리 초, 랩타임은 "8분 21초 4".
+[상황] JSON 숫자만 근거로. 없으면 "그건 데이터가 없어".
+간격(live_gaps, 실시간):
+- "앞차/뒤차" 또는 "클래스 앞차" = ahead_in_class/behind_in_class
+- "전체/전체 클래스/클래스 상관없이 앞차" = overall_ahead/overall_behind (모든 클래스 순서)
+- "트랙/바로 앞/보이는 차" = on_track_ahead[0]/on_track_behind[0]. laps +1 = 한 랩 앞선 차, -1 = 랩다운 차
+- in_pit true면 피트에 있다고 말해. 좁혀지는지는 gap_trend(클래스), track_trend(트랙). 음수 = 좁혀짐
+랩 다운: class_leader(기본) / overall_leader("전체"). laps_down 0이면 같은 랩. on_track의 laps를 선두와의 차이로 쓰지 마.
+페이스: 각 차 last/best 와 my_last_lap_s/my_best_lap_s 비교 ("지난 랩 0.8초 빨라").
+피트: next_pit.laps_after_this_lap(몇 랩 뒤)와 at_end_of_lap(몇 번째 랩 끝)을 둘 다 말해. "13랩 뒤, 21랩 끝에 피트". 랩 번호를 남은 랩처럼 말하지 마.
+세션 기록: results_this_event(이번 이벤트의 연습·퀄리·레이스 결과), previous_events(예전 같은 트랙·차 이벤트). "지난 레이스 1등 랩타임" = 가장 최근 Race 세션의 p1_my_class.best_s (전체면 p1_overall), "가장 빠른 랩" = fastest_my_class. 없으면 기록이 없다고 해.
+전략: 안정적이면서 이득인 쪽. time_loss_s + risk_penalty_s 비교, 차이 작으면 덜 아끼는 쪽. "어디서 아껴?"는 where_to_save의 구간·몇 m 일찍 리프트·랩당 절약량.
+전략 바꾸라면 set_strategy, 다른 절약량이 궁금하면 plan_fuel_saving 도구.
+실수 얘기엔 짧게 진정시키고 다음 할 일."""
 
 TOOLS = [
     {
@@ -156,10 +206,63 @@ class Transcriber:
         # (예전처럼 "연료, 리터, 랩, ..." 목록을 주면 "트랙, 뒷차, 몇 초?"처럼 쉼표를 흉내 냄)
         segs, _ = self.model.transcribe(
             audio, language="ko", beam_size=1, vad_filter=True,
-            initial_prompt="트랙 뒤차랑 몇 초 차이야? 클래스 앞차 페이스 어때? 연료 몇 랩 남았어? "
-                           "피트 언제 들어가? 리프트앤코스트로 세이브할까 풀푸시할까? 스틴트 몇 랩 남았어?")
+            initial_prompt=STT_PROMPT)
         text = " ".join(s.text.strip() for s in segs).strip()
         return clean_transcript(text) or None
+
+
+class SpeechToText:
+    """음성인식 고르기: Groq 키가 있으면 Groq Whisper(큰 모델, 0.3~0.6초, 훨씬 정확),
+    없거나 실패하면 내 PC의 faster-whisper. config "stt_engine": "auto" / "groq" / "local"."""
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.local = None
+        self.groq = None
+        engine = cfg.get("stt_engine", "auto")
+        key = cfg.get("groq_api_key") or os.environ.get("GROQ_API_KEY", "")
+        if engine in ("auto", "groq") and key:
+            try:
+                from openai import OpenAI
+                self.groq = OpenAI(api_key=key, base_url="https://api.groq.com/openai/v1", timeout=6, max_retries=0)
+                print("[음성인식] Groq Whisper 사용 (빠르고 정확). 안 되면 내 PC 음성인식으로 자동 전환")
+            except Exception as e:
+                print(f"[음성인식] Groq 준비 실패 → 내 PC: {e}")
+        if self.groq is None:
+            self._local()
+
+    def _local(self):
+        if self.local is None:
+            self.local = Transcriber(self.cfg.get("whisper_model", "small"), self.cfg.get("whisper_device", "cpu"))
+        return self.local
+
+    @staticmethod
+    def _wav(audio, rate=16000):
+        import io
+        import wave
+        import numpy as np
+        pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(pcm)
+        return buf.getvalue()
+
+    def __call__(self, audio):
+        if self.groq is not None:
+            t0 = time.time()
+            try:
+                r = self.groq.audio.transcriptions.create(
+                    model=self.cfg.get("groq_stt_model", GROQ_STT_MODEL), file=("q.wav", self._wav(audio)),
+                    language="ko", prompt=STT_PROMPT, temperature=0)
+                text = clean_transcript((r.text or "").strip())
+                print(f"[음성인식] Groq {time.time() - t0:.1f}초")
+                return text or None
+            except Exception as e:
+                print(f"[음성인식] Groq 실패 → 내 PC로: {_err_detail(e)[:160]}")
+        return self._local()(audio)
 
 
 def clean_transcript(text):
@@ -169,7 +272,9 @@ def clean_transcript(text):
     t = re.sub(r"(?<=[가-힣a-zA-Z])\.\s+(?=\S)", " ", t)  # 문장 중간 마침표 (소수점은 그대로)
     t = re.sub(r"\s+", " ", t).strip()
     for wrong, right in (("뒷차", "뒤차"), ("앞 차", "앞차"), ("뒤 차", "뒤차"), ("피트인", "피트 인"),
-                         ("리프트 앤 코스트", "리프트앤코스트"), ("풀 푸시", "풀푸시")):
+                         ("리프트 앤 코스트", "리프트앤코스트"), ("풀 푸시", "풀푸시"),
+                         ("오디오 체크", "라디오 체크"), ("레디오 체크", "라디오 체크"), ("라디오체크", "라디오 체크"),
+                         ("전체 클라스", "전체 클래스"), ("클라스", "클래스"), ("랩 다운", "랩다운")):
         t = t.replace(wrong, right)
     return t
 
@@ -225,7 +330,7 @@ class AIEngineer:
     def start_voice_input(self):
         if self.recorder is None:
             self.recorder = Recorder(self.cfg["mic_silence_seconds"], self.cfg["mic_max_seconds"], cfg=self.cfg)
-            self.stt = Transcriber(self.cfg["whisper_model"], self.cfg["whisper_device"])
+            self.stt = SpeechToText(self.cfg)
 
     # Stream Deck 질문 버튼
     def on_ask_button(self):
@@ -273,12 +378,25 @@ class AIEngineer:
             self.busy = False
 
     def _answer(self, question):
+        full = self.engine.context()
+        if self.cfg.get("quick_answers", True):
+            try:
+                import quick
+                fast = quick.answer(question, full)
+            except Exception as e:
+                fast = None
+                print(f"[빠른 대답] 오류: {e}")
+            if fast:
+                print(f"[빠른 대답] {fast}")
+                self.voice.say(fast)
+                self.history += [{"role": "user", "content": question}, {"role": "assistant", "content": fast}]
+                return
         if self.client is None and not self.oa:
             self.voice.say("AI 연결이 안 돼 있어. API 키를 확인해줘.")
             return
-        ctx = json.dumps(self.engine.context(), ensure_ascii=False)
-        user = f"[현재 상황]\n{ctx}\n\n[드라이버 질문]\n{question}"
-        messages = self.history[-6:] + [{"role": "user", "content": user}]
+        ctx = json.dumps(compact_context(full), ensure_ascii=False, separators=(",", ":"))
+        user = f"[상황]{ctx}\n[질문]{question}"
+        messages = self.history[-4:] + [{"role": "user", "content": user}]
         done = threading.Event()
         def hold_on():
             if not done.wait(self.cfg.get("ai_ack_after_s", 3.0)) and self.cfg.get("voice_hold_on", True):
@@ -341,8 +459,10 @@ class AIEngineer:
             self.voice.say("제미나이 API 키가 틀렸어. config 파일을 확인해줘.")
         elif "authentication" in low or "api key" in low or "401" in low:
             self.voice.say("API 키가 틀렸어. config 파일의 키를 확인해줘.")
-        elif "quota" in low or ("rate" in low and "limit" in low) or "429" in low:
-            self.voice.say("AI 요청이 너무 많아. 잠깐 뒤에 다시 물어봐.")
+        elif "quota" in low or ("rate" in low and "limit" in low) or "429" in low or "쉬는 중" in msg:
+            self.voice.say("AI 무료 한도가 잠깐 찼어. 몇 초 뒤에 다시 물어봐.")
+        elif "404" in low or "does not exist" in low or "model_not_found" in low:
+            self.voice.say("AI 모델 이름이 바뀌었어. 업데이트하거나 설정을 확인해줘.")
         elif "overloaded" in low or "529" in low:
             self.voice.say("AI 서버가 바빠. 조금 뒤에 다시 물어봐.")
         elif "connect" in low or "timeout" in low:
@@ -373,7 +493,9 @@ class AIEngineer:
         """Gemini·Groq·OpenRouter·내 PC를 OpenAI 호환 방식으로 부름. 모델이 막히면 목록의 다음 모델로."""
         tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                    "parameters": t["input_schema"]}} for t in TOOLS]
-        models = self.cfg.get(f"{name}_models") or PROVIDERS[name]["models"]
+        models = [m for m in (self.cfg.get(f"{name}_models") or PROVIDERS[name]["models"]) if m not in RETIRED]
+        if not models:
+            models = PROVIDERS[name]["models"]
         last = None
         now = time.time()
         ready = [m for m in models if self._skip_until.get((name, m), 0) <= now]
@@ -387,8 +509,19 @@ class AIEngineer:
                 low = _err_detail(e).lower()
                 if any(k in low for k in ("400", "429", "quota", "rate", "404", "not found", "unavailable",
                                           "503", "timed out", "timeout")) and "api key not valid" not in low:
-                    print(f"[AI] {name} {model} 사용 불가 → 5분 동안 건너뜀: {_err_detail(e)[:300]}")
-                    self._skip_until[(name, model)] = time.time() + 300
+                    wait = 300
+                    if "404" in low or "not found" in low or "does not exist" in low:
+                        wait = 24 * 3600                  # 없는 모델 → 오늘은 다시 안 씀
+                    elif "429" in low or "rate" in low:
+                        import re as _re
+                        mm = _re.search(r"try again in ([0-9.]+)\s*(ms|s)", low)
+                        if mm:                            # "5.8초 뒤에 다시" → 그만큼만 쉼
+                            sec = float(mm.group(1)) / (1000 if mm.group(2) == "ms" else 1)
+                            wait = min(120, max(3, sec + 1))
+                        else:
+                            wait = 60
+                    print(f"[AI] {name} {model} 사용 불가 → {wait:.0f}초 건너뜀: {_err_detail(e)[:160]}")
+                    self._skip_until[(name, model)] = time.time() + wait
                     continue
                 raise
         raise last
@@ -411,7 +544,7 @@ class AIEngineer:
                 extra = {"reasoning_effort": eff} if eff else {}
                 try:
                     resp = client.chat.completions.create(model=model, messages=msgs, tools=tools,
-                                                          max_tokens=400, **extra)
+                                                          max_tokens=300, **extra)
                     self._effort_ok[(name, model)] = eff
                     efforts = [eff]
                     break

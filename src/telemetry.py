@@ -81,6 +81,8 @@ class IRacingReader:
             si = self.ir["SessionInfo"] or {}
             for s in si.get("Sessions", []):
                 meta["sessions"][s.get("SessionNum")] = s.get("SessionType")
+            meta["subsession_id"] = w.get("SubSessionID")
+            meta["session_results"] = session_results(si, meta["drivers"], idx)
             sp = self.ir["SplitTimeInfo"] or {}
             meta["sectors"] = [float(x.get("SectorStartPct", 0)) for x in sp.get("Sectors", [])]
         except Exception:
@@ -131,6 +133,56 @@ class IRacingReader:
             }
         finally:
             ir.unfreeze_var_buffer_latest()
+
+
+def _t(v):
+    """iRacing 랩타임 값 → 초 (없으면 None)."""
+    try:
+        v = float(v)
+        return round(v, 3) if v > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def session_results(si, drivers, my_idx):
+    """이번 이벤트의 세션별 결과 요약 (연습·퀄리·레이스). 'P1 랩타임', '퀄리 폴 타임' 같은 질문용."""
+    out = []
+    my_cls = (drivers.get(my_idx) or {}).get("class_id")
+
+    def who(ci):
+        d = drivers.get(ci) or {}
+        return {"name": d.get("name"), "car_number": d.get("car_number"), "class": d.get("class_short")}
+    for s in si.get("Sessions", []) or []:
+        res = s.get("ResultsPositions") or []
+        if not res:
+            continue
+        rows = [r for r in res if isinstance(r, dict)]
+        summ = {"num": s.get("SessionNum"), "type": s.get("SessionType"), "name": s.get("SessionName")}
+        timed = [r for r in rows if _t(r.get("FastestTime"))]
+        if timed:
+            f = min(timed, key=lambda r: _t(r["FastestTime"]))
+            summ["fastest_overall"] = dict(who(f.get("CarIdx")), time_s=_t(f["FastestTime"]))
+            mine = [r for r in timed if (drivers.get(r.get("CarIdx")) or {}).get("class_id") == my_cls]
+            if mine:
+                f = min(mine, key=lambda r: _t(r["FastestTime"]))
+                summ["fastest_my_class"] = dict(who(f.get("CarIdx")), time_s=_t(f["FastestTime"]))
+        p1 = [r for r in rows if r.get("Position") == 1]
+        if p1:
+            summ["p1_overall"] = dict(who(p1[0].get("CarIdx")), best_s=_t(p1[0].get("FastestTime")),
+                                      laps=p1[0].get("LapsComplete"))
+        cls_rows = [r for r in rows if (drivers.get(r.get("CarIdx")) or {}).get("class_id") == my_cls
+                    and r.get("ClassPosition") is not None]
+        if cls_rows:
+            w = min(cls_rows, key=lambda r: r["ClassPosition"])
+            summ["p1_my_class"] = dict(who(w.get("CarIdx")), best_s=_t(w.get("FastestTime")),
+                                       laps=w.get("LapsComplete"))
+        me = [r for r in rows if r.get("CarIdx") == my_idx]
+        if me:
+            m = me[0]
+            summ["me"] = {"pos": m.get("Position"), "class_pos": (m.get("ClassPosition") or 0) + 1,
+                          "best_s": _t(m.get("FastestTime")), "laps": m.get("LapsComplete")}
+        out.append(summ)
+    return out
 
 
 def _cars_from_arrays(pct, lap, est, pit, cpos, surface, last=None, best=None):
@@ -296,7 +348,12 @@ class SimReader:
                     f["pit_until"] = self.sim_t + 60
         rate = self.FULL_RATE_LPS * (0.15 + 0.85 * throttle) * self.save_mult
         self.fuel = max(self.fuel - rate * dt, 0.0)
+        cars = self._sim_cars(on_pit)
+        overall = sorted(cars, key=lambda i: -(cars[i]["lap"] + cars[i]["pct"]))
         return {
+            "cars": cars,
+            "position": overall.index(0) + 1,
+            "class_position": cars[0]["class_pos"],
             "time": now,
             "driving": not getattr(self, "spectate", False),
             "garage": False,
@@ -312,12 +369,9 @@ class SimReader:
             "lap_last_time": self.last_lap_time,
             "lap_best_time": self.last_lap_time,
             "on_pit_road": on_pit,
-            "position": 9,
-            "class_position": 4,
             "time_remain": max(self.race_s - self.sim_t, 0.0),
             "laps_remain": None,
             "gaps": None,
-            "cars": self._sim_cars(on_pit),
         }
 
     def _sim_cars(self, me_pit):

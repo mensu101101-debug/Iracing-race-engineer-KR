@@ -23,7 +23,7 @@
   "claude_model": "claude-haiku-5-5",
   "whisper_model": "small",
   "whisper_device": "cpu",
-  "mic_silence_seconds": 1.2,
+  "mic_silence_seconds": 0.8,
   "mic_max_seconds": 10,
   "hotkeys": {
     "ask": "f13",
@@ -56,8 +56,7 @@
   "strategy_switch_delay_s": 8,
   "groq_models": [
     "openai/gpt-oss-120b",
-    "openai/gpt-oss-20b",
-    "llama-3.3-70b-versatile"
+    "openai/gpt-oss-20b"
   ],
   "cover_enabled": true,
   "cover_mode": "auto",
@@ -82,5 +81,7 @@
   "voice_auto_strategy_change": false,
   "voice_team_orders": false,
   "voice_hold_on": true,
-  "voice_auto_briefing_s": 0
+  "voice_auto_briefing_s": 0,
+  "stt_engine": "auto",
+  "quick_answers": true
 }

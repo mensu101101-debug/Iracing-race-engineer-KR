@@ -73,6 +73,13 @@ class Engine:
             return
         s = self.reader.snapshot()
         meta = self.reader.meta()
+        if meta is not getattr(self, "_logged_meta", None):     # 세션 정보가 바뀌면 결과 저장
+            self._logged_meta = meta
+            try:
+                import session_log
+                session_log.record(meta)
+            except Exception as e:
+                print(f"[기록] {e}")
         self.fuel.set_car_track(meta.get("track"), meta.get("car"))
         if not s["driving"]:
             with self.lock:
@@ -257,7 +264,9 @@ class Engine:
             p = res["plan"]
             parts.append(f"전략 {p['name']}.")
             if p["next_pit_lap"]:
-                parts.append(f"다음 피트 {p['next_pit_lap']}랩, 주유 {p['fuel_to_add']:.0f}리터.")
+                after = p["next_pit_lap"] - (s.get("lap") or 0)
+                when = "이번 랩 끝" if after <= 0 else f"{after}랩 뒤, {p['next_pit_lap']}랩 끝"
+                parts.append(f"다음 피트 {when}. 주유 {p['fuel_to_add']:.0f}리터.")
             if p["saving_per_lap"] > 0:
                 parts.append(f"목표 랩당 {p['target_per_lap']:.2f}리터.")
         a, b = live.get("ahead_in_class"), live.get("behind_in_class")
@@ -365,7 +374,24 @@ class Engine:
             "pit_loss_s_setting": self.cfg["pit_loss_s"],
             "strategy_selected_by_driver": v["selected"],
         }
+        # 세션 결과: 이번 이벤트(연습·퀄리·레이스) + 예전에 같은 트랙·차로 달린 이벤트
+        if meta.get("session_results"):
+            ctx["results_this_event"] = meta["session_results"]
+        try:
+            import session_log
+            prev = session_log.previous_events(meta.get("track"), meta.get("car"), meta.get("subsession_id"))
+            if prev:
+                ctx["previous_events"] = [{"date": e["date"], "sessions": e["sessions"]} for e in prev]
+        except Exception:
+            pass
         if res.get("ok"):
+            p = res["plan"]
+            if p.get("next_pit_lap") is not None and s.get("lap") is not None:
+                ctx["next_pit"] = {"at_end_of_lap": p["next_pit_lap"],          # 몇 번째 랩 끝에
+                                   "laps_after_this_lap": max(0, p["next_pit_lap"] - s["lap"]),  # 몇 랩 뒤에
+                                   "fuel_to_add_l": p.get("fuel_to_add")}
+            else:
+                ctx["next_pit"] = None
             ctx["strategy"] = {
                 "remain_laps": res["remain_laps"], "final_lap": res["final_lap"],
                 "recommended": res["recommended"], "current": res["selected"],
