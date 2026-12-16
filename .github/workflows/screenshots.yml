@@ -24,8 +24,6 @@ jobs:
         timeout-minutes: 3
         run: |
           python -u tools/win_real_flow.py --scale2; echo "exit scale2 $LASTEXITCODE"
-          python -u tools/win_real_flow.py --aware; echo "exit aware $LASTEXITCODE"
-          python -u tools/win_real_flow.py --dpi150; echo "exit both $LASTEXITCODE"
           exit 0
       - name: Upload screenshots
         if: always()

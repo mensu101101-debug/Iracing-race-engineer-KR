@@ -68,10 +68,13 @@ def shot(name):
 
 def _shot(name):
     print("shot", name, flush=True)
+    faulthandler.dump_traceback_later(8, exit=True)
     ov.root.update()
+    print("updated", name, flush=True)
     img = ImageGrab.grab()
     buf = io.BytesIO()
     img.convert("RGB").resize((img.width * 3 // 4, img.height * 3 // 4)).save(buf, "JPEG", quality=60)
+    faulthandler.cancel_dump_traceback_later()
     print(f"IMG-BEGIN {tag}_{name} " + base64.b64encode(buf.getvalue()).decode() + " IMG-END")
 
 
