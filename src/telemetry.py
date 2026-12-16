@@ -28,6 +28,7 @@ class IRacingReader:
         self.connected = False
         self._meta_update = -1
         self._meta = {}
+        self._meta_time = 0.0
 
     def check_connection(self):
         if self.connected and not (self.ir.is_initialized and self.ir.is_connected):
@@ -51,7 +52,13 @@ class IRacingReader:
         upd = self.ir.session_info_update
         if upd == self._meta_update:
             return self._meta
+        # 레이스 중엔 차가 결승선을 지날 때마다 세션 정보가 바뀜(60대면 1초에 여러 번).
+        # 매번 다 읽으면 CPU를 많이 먹고 화면이 버벅이니, 3초에 한 번만 새로 읽음.
+        if self._meta and time.monotonic() - self._meta_time < 3.0:
+            return self._meta
         self._meta_update = upd
+        self._meta_time = time.monotonic()
+        t0 = time.perf_counter()
         meta = {"track": None, "car": None, "track_length_m": None, "tank_l": None,
                 "sessions": {}, "sectors": [], "drivers": {}, "player_idx": None}
         try:
@@ -87,6 +94,10 @@ class IRacingReader:
             meta["sectors"] = [float(x.get("SectorStartPct", 0)) for x in sp.get("Sectors", [])]
         except Exception:
             pass
+        ms = (time.perf_counter() - t0) * 1000
+        if ms > 150:
+            import diag
+            diag.log(f"세션 정보 읽기 {ms:.0f}ms (차 {len(meta['drivers'])}대)")
         self._meta = meta
         return meta
 

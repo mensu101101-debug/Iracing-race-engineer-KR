@@ -90,8 +90,10 @@ def main():
     p.add_argument("--team-host", metavar="방이름", help="켜자마자 팀 방 만들기")
     p.add_argument("--team-join", metavar="주소:포트", help="켜자마자 팀 방 참가")
     args = p.parse_args()
-    from credits import BANNER
+    from credits import BANNER, VERSION
     print(BANNER)
+    import diag
+    diag.startup_info(VERSION)
     print(f"폴더: {APP_DIR}")
     if args.voice_preview:
         import voice_preview
@@ -165,15 +167,24 @@ def main():
     setup_hotkeys(cfg, engine, ai, voice)
 
     # 휠·버튼박스 버튼 (설정 창 → 단축키 → 휠 버튼 지정)
-    wheel = None
-    try:
-        from wheel import WheelInput, describe
-        wheel = WheelInput(cfg, build_actions(engine, ai, voice))
+    # 휠 버튼을 하나라도 지정했을 때만 켬 (안 쓰면 켜는 시간·CPU 절약). 기다리지 않고 뒤에서 켬.
+    WHEEL = [None]
+
+    def get_wheel():
+        if WHEEL[0] is None:
+            try:
+                from wheel import WheelInput
+                WHEEL[0] = WheelInput(cfg, build_actions(engine, ai, voice), wait=False)
+            except Exception as e:
+                print(f"[휠] 휠 버튼 기능을 켤 수 없음: {e}")
+                return None
+        return WHEEL[0]
+    if any((cfg.get("wheel_buttons") or {}).values()):
+        from wheel import describe
+        get_wheel()
         for act, b in (cfg.get("wheel_buttons") or {}).items():
             if b:
                 print(f"[휠] {act} = {describe(b)}")
-    except Exception as e:
-        print(f"[휠] 휠 버튼 기능을 켤 수 없음: {e}")
 
     if args.type and ai:
         def console():
@@ -226,7 +237,7 @@ def main():
             engine.cover_force = True
             ov.root.after(seconds * 1000, lambda: setattr(engine, "cover_force", None))
         SetupWizard(master=ov.root, tab=tab, voice=voice, on_saved=apply_settings,
-                    on_cover_test=cover_test if cover_server else None, wheel=wheel,
+                    on_cover_test=cover_test if cover_server else None, wheel=get_wheel,
                     classes_fn=session_classes)
 
     def session_classes():
@@ -262,6 +273,9 @@ def main():
             updater.check_async(show)
 
     ov.on_settings = open_settings
+    ov.on_diag = diag.open_file
+    diag.screen_info(ov.root)
+    diag.watch_ui(ov.root)
     ov.on_check_update = lambda: check_update(manual=True)
     if cfg.get("check_updates", True):
         ov.root.after(3000, check_update)

@@ -60,11 +60,16 @@ class Engine:
 
     # ---------------------------------------------------------------- 루프
     def run(self, hz=10):
+        import diag
         while True:
+            t0 = time.perf_counter()
             try:
                 self.tick()
             except Exception as e:
                 print(f"[엔진] 오류: {e}")
+            ms = (time.perf_counter() - t0) * 1000
+            if ms > 300 and self.connected:
+                diag.log(f"엔진 계산 느림 {ms:.0f}ms")
             time.sleep(1.0 / hz)
 
     def tick(self):

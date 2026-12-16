@@ -40,7 +40,7 @@ def same(a, b):
 class WheelInput:
     """컨트롤러 버튼을 지켜보는 스레드. actions = {"ask": 함수, ...}, cfg["wheel_buttons"] = {"ask": 바인딩, ...}"""
 
-    def __init__(self, cfg, actions=None):
+    def __init__(self, cfg, actions=None, wait=True):
         self.cfg = cfg
         self.actions = actions or {}
         self.ok = False
@@ -51,7 +51,12 @@ class WheelInput:
         self._stop = threading.Event()
         self._ready = threading.Event()
         threading.Thread(target=self._run, daemon=True).start()
-        self._ready.wait(3)
+        if wait:
+            self._ready.wait(3)
+
+    @property
+    def ready(self):
+        return self._ready.is_set()
 
     # ------------------------------------------------------------------ 공개
     def set_actions(self, actions):

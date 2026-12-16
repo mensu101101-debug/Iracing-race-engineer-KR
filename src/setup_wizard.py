@@ -167,7 +167,11 @@ class SetupWizard:
         self.cfg = json.loads(self.path.read_text(encoding="utf-8-sig"))
         self.voice, self.on_saved, self.first_run = voice, on_saved, first_run
         self.on_cover_test = on_cover_test
-        self.wheel = wheel                 # 실행 중인 프로그램의 휠 입력 (없으면 설정 창에서 따로 켬)
+        # 휠 입력: 실행 중인 프로그램이 주는 함수(get_wheel) 또는 이미 켜진 WheelInput. 없으면 설정 창에서 따로 켬
+        self.wheel_fn = wheel if callable(wheel) and not hasattr(wheel, "devices") else None
+        self.wheel = None if self.wheel_fn else wheel
+        import time as _t
+        self._t_open = _t.perf_counter()
         self.classes_fn = classes_fn       # 지금 세션의 클래스 목록 [(이름, iRacing 색)]
         self.saved = False
         self.root = tk.Toplevel(master) if master else tk.Tk()
@@ -176,7 +180,6 @@ class SetupWizard:
         r.title(f"{APP_NAME} 설정")
         r.configure(bg=BG)
         r.resizable(True, True)              # 화면이 작거나 배율이 크면 크기를 바꿀 수 있게
-        r.attributes("-topmost", True)
         self.F = lambda size, w="normal": (FONT, size, w)
         self._style()
 
@@ -217,12 +220,29 @@ class SetupWizard:
         r.protocol("WM_DELETE_WINDOW", self.close)
         self._fit_to_screen()
         r.deiconify()
+        # 처음에만 맨 앞으로 띄우고, 그다음엔 보통 창처럼 (항상 위 창끼리 겹치면 그리기가 깨지는 경우가 있음)
+        r.attributes("-topmost", True)
         r.lift()
+        r.focus_force()
+        r.after(800, lambda: self._safe(lambda: r.attributes("-topmost", False)))
+        try:
+            import diag
+            diag.log(f"설정 창 열기 {(_t.perf_counter() - self._t_open) * 1000:.0f}ms · 창 {r.winfo_width()}x{r.winfo_height()}"
+                     f" · 화면 {r.winfo_screenwidth()}x{r.winfo_screenheight()}")
+        except Exception:
+            pass
         r.bind("<F5>", lambda e: self.refresh())
         r.bind("<Control-r>", lambda e: self.refresh())
         SetupWizard.instances.append(self)
         self.nb.bind("<<NotebookTabChanged>>", lambda e: self._redraw_soon())
         self._redraw_soon()
+
+    @staticmethod
+    def _safe(fn):
+        try:
+            fn()
+        except tk.TclError:
+            pass
 
     def refresh(self):
         """화면 새로고침: 모든 탭을 다시 그리고, 창 크기를 1픽셀 바꿨다 되돌려 윈도우가 통째로 다시 그리게 함."""
@@ -499,13 +519,23 @@ class SetupWizard:
 
     # ------------------------------------------------ 휠 버튼
     def _get_wheel(self):
+        """휠 입력을 돌려줌. 아직 켜지는 중이면 None (화면이 멈추지 않게 기다리지 않음)."""
         if self.wheel is None:
             try:
-                from wheel import WheelInput
-                self.wheel = WheelInput(self.cfg, {})          # 설정만 열었을 때: 지정용으로만 켬
+                if self.wheel_fn:
+                    self.wheel = self.wheel_fn()
+                else:
+                    from wheel import WheelInput
+                    self.wheel = WheelInput(self.cfg, {}, wait=False)   # 설정만 열었을 때: 지정용으로만 켬
             except Exception as e:
                 self.hk_status.config(text=f"휠 버튼 기능을 켤 수 없어요: {e}", fg=BAD)
                 return None
+            if self.wheel is None:
+                return None
+        if not getattr(self.wheel, "ready", True):
+            if hasattr(self, "wheel_dev_lbl"):
+                self.wheel_dev_lbl.config(text="휠·컨트롤러 찾는 중...", fg=DIM)
+            return None
         if not self.wheel.ok:
             self.hk_status.config(text=f"휠 버튼 기능을 켤 수 없어요: {self.wheel.error}", fg=BAD)
             return None
@@ -513,7 +543,11 @@ class SetupWizard:
 
     def _wheel_devices(self):
         w = self._get_wheel()
-        if not w or not hasattr(self, "wheel_dev_lbl"):
+        if not hasattr(self, "wheel_dev_lbl"):
+            return
+        if not w:
+            if self.wheel is not None and not getattr(self.wheel, "ready", True):
+                self._safe(lambda: self.root.after(500, self._wheel_devices))     # 켜지는 중 → 잠시 뒤 다시
             return
         if w.devices:
             txt = "연결된 컨트롤러: " + ", ".join(f"{d['name']} (버튼 {d['buttons']}개)" for d in w.devices)
@@ -534,6 +568,8 @@ class SetupWizard:
     def _wheel_capture(self, key):
         w = self._get_wheel()
         if not w:
+            if self.wheel is not None and not getattr(self.wheel, "ready", True):
+                self.hk_status.config(text="휠·컨트롤러를 찾는 중이에요. 1~2초 뒤에 다시 눌러 주세요.", fg=ORANGE)
             return
         title = dict((k, t) for k, t, _s in HOTKEYS)[key]
         self.hk_status.config(text=f"'{title}'에 쓸 휠 버튼이나 십자키를 누르세요... (7초)", fg=ORANGE)

@@ -54,6 +54,8 @@ jobs:
           --collect-all _sounddevice_data
           --collect-all edge_tts
           --collect-all irsdk
+          --hidden-import yaml.cyaml
+          --hidden-import yaml._yaml
           src/main.py
 
       - name: Smoke test (EXE starts)

@@ -23,7 +23,7 @@ jobs:
       - name: Take screenshots
         timeout-minutes: 3
         run: |
-          python -u tools/win_real_flow.py --scale2; echo "exit scale2 $LASTEXITCODE"
+          python -u tools/win_real_flow.py; echo "exit $LASTEXITCODE"
           exit 0
       - name: Upload screenshots
         if: always()

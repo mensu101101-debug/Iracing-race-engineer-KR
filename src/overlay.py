@@ -103,12 +103,15 @@ class Overlay:
         self.menu.add_command(label="설정 (AI 키 · 단축키 · 소리 · 마이크)",
                               command=lambda: self.on_settings and self.on_settings())
         self.menu.add_command(label="화면 새로고침", command=lambda: self.on_refresh and self.on_refresh())
+        self.menu.add_command(label="진단 기록 열기 (느리거나 화면이 이상할 때)",
+                              command=lambda: self.on_diag and self.on_diag())
         self.menu.add_command(label="업데이트 확인", command=lambda: self.on_check_update and self.on_check_update())
         self.menu.add_command(label="종료", command=self.quit)
         self.on_settings = None
         self.on_toggle_cover = None
         self.on_check_update = None
         self.on_team = None
+        self.on_diag = None
         self.on_refresh = None
         self._drag = (0, 0)
         from relative_window import RelativeWindow
