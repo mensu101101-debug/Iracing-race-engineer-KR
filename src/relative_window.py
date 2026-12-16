@@ -150,8 +150,8 @@ class RelativeWindow:
 
     def _refresh(self):
         e = self.engine
-        with e.lock:
-            live, s = e.live, e.state
+        v = e.view()
+        live, s = v["live"], v["state"]
         if not live:
             self.status.configure(text="데이터 대기")
             for cells in self.rows:

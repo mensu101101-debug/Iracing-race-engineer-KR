@@ -70,5 +70,10 @@
   "cover_bg_color": "#111111",
   "cover_bg_opacity": 100,
   "cover_fade_ms": 150,
-  "check_updates": true
+  "check_updates": true,
+  "team_name": "",
+  "team_room": "TRL",
+  "team_port": 8791,
+  "team_discovery_port": 8792,
+  "team_callouts": true
 }

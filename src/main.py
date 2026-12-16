@@ -74,6 +74,12 @@ def main():
     p.add_argument("--type", action="store_true", help="콘솔에 질문을 글자로 입력")
     p.add_argument("--voice-preview", action="store_true", help="한국어 목소리 미리 듣기")
     p.add_argument("--setup", action="store_true", help="AI 키 설정 창 열기")
+    # 팀 모드 테스트용 (한 PC에서 두 개 띄울 때)
+    p.add_argument("--spectate", action="store_true", help="(--sim) 운전 안 하는 팀원 흉내")
+    p.add_argument("--team-port", type=int, help="팀 포트 (기본 8791)")
+    p.add_argument("--team-name", help="팀에서 보일 이름")
+    p.add_argument("--team-host", metavar="방이름", help="켜자마자 팀 방 만들기")
+    p.add_argument("--team-join", metavar="주소:포트", help="켜자마자 팀 방 참가")
     args = p.parse_args()
     from credits import BANNER
     print(BANNER)
@@ -106,13 +112,39 @@ def main():
     if args.sim:
         from telemetry import SimReader
         reader = SimReader(speed=args.speed)
-        print(f"[시뮬레이션] 가짜 레이스 {args.speed:g}배속 (숫자는 테스트용)")
+        reader.spectate = args.spectate
+        print(f"[시뮬레이션] 가짜 레이스 {args.speed:g}배속 (숫자는 테스트용)"
+              + (" · 관전 (운전 안 함)" if args.spectate else ""))
     else:
         from telemetry import IRacingReader
         reader = IRacingReader()
 
+    if args.team_port:
+        cfg["team_port"] = args.team_port
+    if args.team_name:
+        cfg["team_name"] = args.team_name
     engine = Engine(reader, cfg, voice)
     threading.Thread(target=engine.run, daemon=True).start()
+
+    # 팀 모드: 팀 창을 열거나 방을 만들/참가할 때 처음 켜짐 (안 쓰면 네트워크를 안 건드림)
+    def make_team_node(name=None, on_event=None):
+        import getpass
+        from team import TeamNode
+        if not name:
+            try:
+                name = getpass.getuser()
+            except Exception:
+                name = "드라이버"
+        node = TeamNode(cfg, name=name, on_message=engine.on_team_message,
+                        on_event=lambda t: (print(f"[팀] {t}"), on_event and on_event(t)))
+        return node
+    if args.team_host or args.team_join:
+        engine.team = make_team_node(cfg.get("team_name"))
+        if args.team_host:
+            engine.team.host(args.team_host)
+        else:
+            ip, _, port = args.team_join.partition(":")
+            engine.team.join(ip, int(port or 8791), room=None)
 
     ai = None
     if not args.no_ai:
@@ -152,6 +184,10 @@ def main():
     from overlay import Overlay
     ov = Overlay(engine, voice, cfg, on_quit=lambda: os._exit(0))
     ov.on_toggle_cover = engine.toggle_cover
+    from team_window import TeamWindow
+    team_win = TeamWindow(ov.root, engine, cfg,
+                          make_node=lambda name, on_event: make_team_node(name, on_event))
+    ov.on_team = team_win.open
 
     def open_settings(tab=None):
         from setup_wizard import SetupWizard

@@ -43,6 +43,12 @@ class Engine:
         self._car_hist = {}          # 차 번호(idx)별 (시각, 트랙 위 간격) → 트랙 앞/뒤차 간격 변화
         self._fuel_ok_counter = 0
         self.corners = self._load_corners()
+        # ---- 팀 모드
+        self.team = None             # team.TeamNode (팀 창에서 방 만들기/참가하면 씀)
+        self.team_view = None        # 팀원(운전자)이 보낸 마지막 데이터 {payload, at, name, frm}
+        self._team_sent = 0.0
+        self._was_driving = False
+        self._team_called = set()
 
     def _load_corners(self):
         try:
@@ -71,7 +77,12 @@ class Engine:
         if not s["driving"]:
             with self.lock:
                 self.connected, self.state, self.meta = True, s, meta
+            self._was_driving = False
+            self._team_callouts()
             return
+        if not self._was_driving:
+            self._was_driving = True
+            self._take_over_from_team()
         saving = bool(self.result.get("ok") and self.result["plan"]["saving_per_lap"] > 0)
         finished = self.fuel.update(s, saving)
         live = None
@@ -107,6 +118,7 @@ class Engine:
             self.averages, self.result = avgs, res
             self.live = live
         self._callouts(s, res, finished)
+        self._team_publish(s, meta, res, avgs, live)
         # 시뮬레이션: 엔지니어 계획대로 피트
         if hasattr(self.reader, "request_pit") and res.get("ok"):
             p = res["plan"]
@@ -182,7 +194,11 @@ class Engine:
 
     # ------------------------------------------------------------ 조작
     def set_strategy(self, key, announce=True):
-        """'push'(풀푸시), 'save'(피트 1회 줄이는 세이브), 'stopN'(피트 N회), None(자동 추천)."""
+        """'push'(풀푸시), 'save'(피트 1회 줄이는 세이브), 'stopN'(피트 N회), None(자동 추천).
+        내가 운전 중이 아니고 팀원이 운전 중이면 → 그 운전자에게 지시를 보냄."""
+        v = self.view()
+        if v["source"] == "team":
+            return self._team_strategy(key, v, announce)
         with self.lock:
             options = self.result.get("options", []) if self.result.get("ok") else []
         opts = {o["key"]: o for o in options}
@@ -209,12 +225,14 @@ class Engine:
         return True
 
     def briefing(self):
-        with self.lock:
-            s, res, avgs = self.state, self.result, self.averages
-        if not s or not s.get("driving"):
-            self.voice.say("지금은 운전 중이 아니야.")
+        v = self.view()
+        s, res, live = v["state"], v["result"], v["live"] or {}
+        if not v["source"]:
+            self.voice.say("지금은 운전 중이 아니야." + (" 팀원 데이터도 아직 없어." if self.team_on() else ""))
             return
         parts = []
+        if v["source"] == "team":
+            parts.append(f"{v['driver']} 주행 중, {s.get('lap')}랩.")
         if s.get("fuel") is not None and res.get("laps_on_fuel"):
             parts.append(f"연료 {s['fuel']:.1f}리터, {res['laps_on_fuel']:.1f}랩 분량.")
         if res.get("ok"):
@@ -224,13 +242,12 @@ class Engine:
                 parts.append(f"다음 피트 {p['next_pit_lap']}랩, 주유 {p['fuel_to_add']:.0f}리터.")
             if p["saving_per_lap"] > 0:
                 parts.append(f"목표 랩당 {p['target_per_lap']:.2f}리터.")
-        live = self.live or {}
         a, b = live.get("ahead_in_class"), live.get("behind_in_class")
         if a is None and live.get("on_track_ahead"):
             a = live["on_track_ahead"][0]
         if b is None and live.get("on_track_behind"):
             b = live["on_track_behind"][0]
-        tr = self.gap_trend() or {}
+        tr = (self.gap_trend() if v["source"] == "local" else v["gap_trend"]) or {}
         if a:
             ch = tr.get("ahead_change_s")
             trend = "" if ch is None or abs(ch) < 0.1 else (" 줄어드는 중." if ch < 0 else " 벌어지는 중.")
@@ -299,30 +316,36 @@ class Engine:
     # ------------------------------------------------------- AI용 요약
     def context(self):
         """AI 엔지니어에게 넘길 지금 상황 (JSON으로 변환 가능한 dict)."""
-        with self.lock:
-            s, res, avgs, meta = self.state, self.result, self.averages, self.meta
+        v = self.view()
+        s, res, avgs, meta = v["state"], v["result"], v["averages"], v["meta"]
         if not s:
-            return {"connected": False}
+            return {"connected": False, "team": self.team_info()}
+        team_src = v["source"] == "team"
         ctx = {
+            "data_source": ("팀원 " + v["driver"] + "의 차 데이터 (내가 아니라 팀원이 운전 중)") if team_src
+                           else ("내 차 (내가 운전 중)" if v["source"] == "local" else "운전 중 아님"),
+            "team": self.team_info(),
             "track": meta.get("track"), "car": meta.get("car"), "tank_l": meta.get("tank_l"),
             "session_type": s.get("session_type"), "driving": s.get("driving"),
+            "driver": v["driver"],
             "lap": s.get("lap"), "lap_pct": round((s.get("lap_dist_pct") or 0) * 100),
             "position": s.get("position"), "class_position": s.get("class_position"),
             "time_remain_min": round((s.get("time_remain") or 0) / 60, 1),
             "fuel_l": round(s["fuel"], 2) if s.get("fuel") is not None else None,
-            "live_gaps": self.live,          # 실시간(Relative 방식) 간격. gap_s = 초, laps = 몇 랩 앞(+)/뒤(-)
-            "gap_trend": self.gap_trend(),   # 같은 클래스 앞/뒤차: 최근 30초 간격 변화. 음수 = 좁혀지는 중
-            "track_trend": self.track_trend(),  # 트랙 위 바로 앞/뒤 차: 최근 30초 간격 변화
+            "live_gaps": v["live"],          # 실시간(Relative 방식) 간격. gap_s = 초, laps = 몇 랩 앞(+)/뒤(-)
+            "gap_trend": v["gap_trend"],     # 같은 클래스 앞/뒤차: 최근 30초 간격 변화. 음수 = 좁혀지는 중
+            "track_trend": v["track_trend"],  # 트랙 위 바로 앞/뒤 차: 최근 30초 간격 변화
             "my_last_lap_s": round(s["lap_last_time"], 2) if s.get("lap_last_time") else None,
             "my_best_lap_s": round(s["lap_best_time"], 2) if s.get("lap_best_time") else None,
             "fuel_per_lap": {k: (round(v, 3) if isinstance(v, float) else v)
                              for k, v in avgs.items() if k in ("avg", "last5", "quali", "push", "valid_count", "avg_source")},
             "avg_lap_time": fmt_lap_time(self.fuel.lap_time_avg()),
             "recent_laps": [{"lap": l["lap"], "fuel_l": l["fuel_used"], "valid": l["valid"],
-                             "time": fmt_lap_time(l.get("lap_time"))} for l in self.fuel.laps[-5:]],
+                             "time": fmt_lap_time(l.get("lap_time")),
+                             **({"driver": l["driver"]} if l.get("driver") else {})} for l in self.fuel.laps[-5:]],
             "sector_fuel_l": self.fuel.sector_fuel(meta.get("sectors")),
             "pit_loss_s_setting": self.cfg["pit_loss_s"],
-            "strategy_selected_by_driver": self.selected,
+            "strategy_selected_by_driver": v["selected"],
         }
         if res.get("ok"):
             ctx["strategy"] = {
@@ -335,9 +358,159 @@ class Engine:
                 "where_to_save": res.get("where_to_save"),
             }
             ctx["braking_zone_count"] = len(self.fuel.zones())   # 자세한 건 plan_fuel_saving 도구로
+            if team_src:
+                ctx["strategy_note"] = "set_strategy를 쓰면 운전 중인 팀원 PC로 지시가 전달됨"
         else:
             ctx["strategy_unavailable_reason"] = res.get("reason")
         return ctx
+
+    # ------------------------------------------------------- 팀 모드
+    TEAM_FRESH_S = 6.0
+
+    def team_on(self):
+        return bool(self.team and self.team.role in ("host", "member"))
+
+    def team_info(self):
+        if not self.team_on():
+            return None
+        snap = self.team.snapshot()
+        tv = self.team_view
+        driving_id = tv["frm"] if tv and time.time() - tv["at"] < self.TEAM_FRESH_S else None
+        with self.lock:
+            me_driving = bool(self.state and self.state.get("driving"))
+        return {"room": snap["room"], "i_am_host": snap["role"] == "host",
+                "members": [{"name": m["name"], "host": m["id"] == snap["host_id"], "me": m["id"] == snap["me"],
+                             "driving": (m["id"] == snap["me"] and me_driving) or m["id"] == driving_id}
+                            for m in snap["members"]]}
+
+    def view(self):
+        """화면·AI·브리핑이 볼 데이터. 내가 운전 중이면 내 것, 아니면 팀원(운전자)이 보낸 것."""
+        with self.lock:
+            s, res, avgs, meta, live, sel = (self.state, self.result, dict(self.averages), self.meta,
+                                             self.live, self.selected)
+            connected = self.connected
+        if connected and s and s.get("driving"):
+            return {"source": "local", "state": s, "result": res, "averages": avgs, "meta": meta, "live": live,
+                    "selected": sel, "driver": None, "gap_trend": self.gap_trend(), "track_trend": self.track_trend(),
+                    "age": 0.0, "connected": True}
+        tv = self.team_view
+        if self.team_on() and tv and time.time() - tv["at"] < self.TEAM_FRESH_S:
+            p = tv["payload"]
+            m = dict(meta or {})
+            m.update(p.get("meta") or {})
+            return {"source": "team", "state": p["state"], "result": p["result"], "averages": p["averages"],
+                    "meta": m, "live": p.get("live"), "selected": p.get("selected"), "driver": tv["name"],
+                    "gap_trend": p.get("gap_trend"), "track_trend": p.get("track_trend"),
+                    "age": time.time() - tv["at"], "connected": True}
+        return {"source": None, "state": s, "result": res, "averages": avgs, "meta": meta, "live": live,
+                "selected": sel, "driver": None, "gap_trend": None, "track_trend": None, "age": None,
+                "connected": connected}
+
+    def _team_publish(self, s, meta, res, avgs, live):
+        """운전 중일 때: 0.5초마다 내 데이터를 팀에 보냄 + 기록된 랩도 보냄."""
+        if not self.team_on():
+            self.fuel.recorded.clear()
+            return
+        while self.fuel.recorded:
+            lap = self.fuel.recorded.pop(0)
+            self.team.send({"t": "lap", "lap": dict(lap, track=self.fuel.track, car=self.fuel.car,
+                                                     driver=self.team.name)})
+        now = time.time()
+        if now - self._team_sent < 0.5:
+            return
+        self._team_sent = now
+        state = {k: v for k, v in s.items() if k not in ("cars",)}
+        payload = {
+            "state": state, "result": res,
+            "averages": {k: v for k, v in avgs.items()},
+            "meta": {k: meta.get(k) for k in ("track", "car", "tank_l", "sectors", "track_length_m")},
+            "live": live, "selected": self.selected,
+            "gap_trend": self.gap_trend(), "track_trend": self.track_trend(),
+        }
+        self.team.send({"t": "data", "payload": payload})
+
+    def on_team_message(self, msg):
+        """팀원에게서 온 메시지 (TeamNode가 호출)."""
+        t = msg.get("t")
+        with self.lock:
+            me_driving = bool(self.state and self.state.get("driving"))
+        if t == "data":
+            if not me_driving:
+                self.team_view = {"payload": msg["payload"], "at": time.time(),
+                                  "name": msg.get("frm_name") or "팀원", "frm": msg.get("frm")}
+        elif t == "lap":
+            lap = msg.get("lap") or {}
+            if self.fuel.track is None and lap.get("track"):
+                self.fuel.set_car_track(lap.get("track"), lap.get("car"))
+            if self.fuel.add_remote_lap(lap):
+                print(f"[팀] {lap.get('driver')} 랩 {lap.get('lap')} 기록 받음 ({lap.get('fuel_used')} L)")
+        elif t == "cmd":
+            if not me_driving:
+                return
+            if "strategy" in msg:
+                key = msg["strategy"]
+                ok = self.set_strategy(key, announce=False)
+                who = msg.get("frm_name") or "팀원"
+                if not ok:
+                    self.voice.say(f"{who} 지시가 왔는데, 그 전략은 지금 연료로는 불가능해.")
+                    return
+                with self.lock:
+                    res = self.result
+                name = "자동 추천" if key is None else (res.get("plan", {}).get("name") if res.get("ok") else key)
+                extra = ""
+                if res.get("ok") and key is not None and res["plan"]["saving_per_lap"] > 0:
+                    extra = f" 랩당 {res['plan']['saving_per_lap']:.2f}리터 아껴."
+                self.voice.say(f"팀 지시, {who}. {name}로 간다.{extra}", True)
+
+    def _team_strategy(self, key, v, announce):
+        res = v["result"] or {}
+        options = res.get("options", []) if res.get("ok") else []
+        opts = {o["key"]: o for o in options}
+        if key == "push" and options:
+            key = max(options, key=lambda o: o["stops"])["key"]
+        elif key == "save" and options:
+            most = max(o["stops"] for o in options)
+            fewer = [o for o in options if o["stops"] == most - 1]
+            key = fewer[0]["key"] if fewer else "none"
+        if key is not None and key not in opts:
+            if announce:
+                self.voice.say("그 전략은 지금 연료로는 불가능해.")
+            return False
+        self.team.send({"t": "cmd", "strategy": key})
+        if announce:
+            name = "자동 추천" if key is None else opts[key]["name"]
+            self.voice.say(f"{v['driver']}한테 {name} 지시 보냈어.")
+        return True
+
+    def _take_over_from_team(self):
+        """드라이버 교대: 내가 운전을 시작하면 팀원이 쓰던 전략을 이어받음."""
+        tv = self.team_view
+        if not (self.team_on() and tv and time.time() - tv["at"] < 180):
+            return
+        self.selected = tv["payload"].get("selected")
+        self._called = set()
+        self.team_view = None
+        print(f"[팀] 교대: {tv['name']}의 전략 이어받음 ({self.selected or '자동'})")
+
+    def _team_callouts(self):
+        """내가 안 달리는 중: 팀 운전자의 피트가 다가오면 알려 줌 (교대 준비)."""
+        if not self.cfg.get("team_callouts", True):
+            return
+        v = self.view()
+        if v["source"] != "team" or not (v["result"] or {}).get("ok"):
+            return
+        s, p = v["state"], v["result"]["plan"]
+        pit, lap, pct = p.get("next_pit_lap"), s.get("lap"), s.get("lap_dist_pct") or 0
+        if pit is None or lap is None:
+            return
+        key = None
+        if lap == pit - 2 and pct < 0.5:
+            key, text = ("pit2", pit), f"팀 알림. {v['driver']} 두 랩 뒤 피트. 교대 준비해."
+        elif lap == pit and pct < 0.5:
+            key, text = ("pit0", pit), f"팀 알림. {v['driver']} 이번 랩 피트 들어와."
+        if key and key not in self._team_called:
+            self._team_called.add(key)
+            self.voice.say(text)
 
     def save_options_for(self, saving_per_lap):
         """AI가 '랩당 X리터 아끼려면?' 같은 걸 물을 때 쓰는 계산."""

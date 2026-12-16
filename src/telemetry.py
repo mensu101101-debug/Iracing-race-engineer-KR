@@ -289,7 +289,7 @@ class SimReader:
         self.fuel = max(self.fuel - rate * dt, 0.0)
         return {
             "time": now,
-            "driving": True,
+            "driving": not getattr(self, "spectate", False),
             "garage": False,
             "session_type": self.session_type,
             "fuel": self.fuel,

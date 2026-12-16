@@ -1,3 +1,24 @@
+## iRacing Race Engineer KR v0.4.0
+
+제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo
+
+### 새로 들어간 것: 팀 모드 (마크 LAN 서버 방식)
+- 같은 VPN(라드민 VPN 추천 · 하마치 · Tailscale)에 들어간 팀원끼리 방을 만들고 참가
+- 연료 창 오른쪽 클릭 → **팀 (방 만들기 · 참가)**
+- 같은 VPN 안의 방이 목록에 자동으로 떠요 (안 보이면 방장 주소 직접 입력)
+- **방장이 나가도 다음 팀원이 자동으로 방장을 이어받아요**
+- 운전 중인 팀원의 연료·전략·피트 계획·Relative가 팀 전원에게 공유
+- 쉬는 팀원도 AI에게 물어볼 수 있고, 전략을 바꾸면 운전자에게 "팀 지시"로 전달
+- 드라이버 교대 때 전략 이어받기, 팀원이 달린 랩도 연료 기록에 합쳐짐
+- 처음 팀 창을 열 때 윈도우 방화벽 창이 뜨면 **허용**을 눌러 주세요
+
+### 이전 버전에서 올 때
+알림 창에서 "지금 업데이트"를 누르면 끝이에요. 키·설정·주행 기록은 그대로예요.
+
+버그 제보: Discord @chiyokokutsuki
+
+---
+
 ## iRacing Race Engineer KR v0.3.1
 
 제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo

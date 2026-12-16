@@ -13,6 +13,7 @@ BG = "#111111"
 FG = "#F2F2F2"
 DIM = "#9A9A9A"
 GOOD = "#35C46A"
+TEAM = "#4FC3F7"          # 팀원 데이터 표시 색
 BAD = "#FF4D4D"
 from paths import DATA_DIR
 
@@ -91,6 +92,7 @@ class Overlay:
         self.menu.add_command(label="전략: 풀푸시", command=lambda: engine.set_strategy("push"))
         self.menu.add_command(label="전략: 세이브 (피트 1회 줄이기)", command=lambda: engine.set_strategy("save"))
         self.menu.add_separator()
+        self.menu.add_command(label="팀 (방 만들기 · 참가)", command=lambda: self.on_team and self.on_team())
         self.menu.add_command(label="Relative 창 보이기/숨기기", command=lambda: self.relative.toggle())
         self.menu.add_command(label="음성 끄기/켜기", command=voice.toggle_mute)
         self.menu.add_command(label="셋업 가림막 켜기/끄기 (OBS)",
@@ -103,6 +105,7 @@ class Overlay:
         self.on_settings = None
         self.on_toggle_cover = None
         self.on_check_update = None
+        self.on_team = None
         self._drag = (0, 0)
         from relative_window import RelativeWindow
         self.relative = RelativeWindow(root, engine, cfg, self.menu)
@@ -142,16 +145,23 @@ class Overlay:
 
     def _refresh(self):
         e = self.engine
-        with e.lock:
-            s, res, a, meta, connected = e.state, e.result, dict(e.averages), e.meta, e.connected
+        v = e.view()
+        s, res, a, connected = v["state"], v["result"] or {}, v["averages"] or {}, v["connected"]
         muted = " · 음소거" if self.voice.muted else ""
-        if not connected:
-            self.status.configure(text="iRacing 대기 중" + muted, fg=DIM)
+        team = ""
+        if e.team_on():
+            n = len(e.team.snapshot()["members"])
+            team = f" · 팀 {n}명"
+        if not connected and v["source"] != "team":
+            self.status.configure(text="iRacing 대기 중" + team + muted, fg=DIM)
             return
-        if not s or not s.get("driving"):
-            self.status.configure(text="운전 대기" + muted, fg=DIM)
+        if not v["source"]:
+            self.status.configure(text="운전 대기" + team + muted, fg=DIM)
             return
-        self.status.configure(text=f"{s.get('session_type', '')} · {s.get('lap')}랩{muted}", fg=GOOD)
+        if v["source"] == "team":
+            self.status.configure(text=f"팀: {v['driver']} 주행 · {s.get('lap')}랩{muted}", fg=TEAM)
+        else:
+            self.status.configure(text=f"{s.get('session_type', '')} · {s.get('lap')}랩{team}{muted}", fg=GOOD)
 
         laps_left = res.get("laps_on_fuel")
         self.v_fuel.configure(text=f"{f1(s.get('fuel'), ' L', 1)}   {f1(laps_left, ' 랩', 1)}")
@@ -163,7 +173,7 @@ class Overlay:
                 v.configure(text="—", fg=FG)
         else:
             p = res["plan"]
-            mode = "수동" if e.selected else "자동"
+            mode = "수동" if v["selected"] else "자동"
             self.v_strat.configure(text=f"{p['name']} [{mode}]", fg=ORANGE if p["saving_per_lap"] > 0 else FG)
             last = a.get("last_lap")
             last_used = last["fuel_used"] if last and last.get("valid") else None

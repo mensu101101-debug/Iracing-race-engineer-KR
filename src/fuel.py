@@ -21,6 +21,7 @@ class FuelModel:
         self.track = None
         self.car = None
         self.history = {"laps": [], "zones": {}}   # 트랙+차별로 파일에 저장되는 기록
+        self.recorded = []                         # 랩타임까지 채워진 내 랩 (팀원에게 보낼 것)
 
     # ------------------------------------------------------------------ 세션
     def reset_session(self):
@@ -137,10 +138,27 @@ class FuelModel:
             if lap["valid"]:
                 self.history["laps"].append({k: lap[k] for k in ("fuel_used", "lap_time", "session_type", "saving")})
                 self.save_history()
+            self.recorded.append(dict(lap))      # 팀 모드: 팀원에게 보낼 랩
             self.pending_lap_time = None
         return finished
 
     _was_full = False
+
+    def add_remote_lap(self, lap):
+        """팀원이 달린 랩을 내 기록에도 넣음 (같은 트랙·같은 차일 때만)."""
+        if lap.get("track") != self.track or lap.get("car") != self.car:
+            return False
+        rec = {"lap": lap.get("lap"), "fuel_used": lap.get("fuel_used"), "fuel_after": lap.get("fuel_after"),
+               "valid": bool(lap.get("valid")), "pit_lap": bool(lap.get("pit_lap")),
+               "session_type": lap.get("session_type"), "lap_time": lap.get("lap_time"),
+               "saving": bool(lap.get("saving")), "driver": lap.get("driver")}
+        if any(l.get("lap") == rec["lap"] and l.get("fuel_used") == rec["fuel_used"] for l in self.laps[-10:]):
+            return False                       # 이미 받은 랩
+        self.laps.append(rec)
+        if rec["valid"]:
+            self.history["laps"].append({k: rec[k] for k in ("fuel_used", "lap_time", "session_type", "saving")})
+            self.save_history()
+        return True
 
     def _store_lap_shape(self, segments=True):
         """유효 랩의 구간별 연료(세이브 안 한 랩만)와 브레이킹 구간을 누적 평균으로 저장."""
