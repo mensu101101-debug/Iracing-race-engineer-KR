@@ -16,8 +16,12 @@ for _s in (sys.stdout, sys.stderr):
 SRC = os.path.join(os.path.dirname(__file__), "..", "src")
 sys.path.insert(0, SRC)
 os.makedirs("shots", exist_ok=True)
-tag = "dpi150" if "--dpi150" in sys.argv else "real"
-if tag == "dpi150":
+import faulthandler
+faulthandler.enable()
+AWARE = "--aware" in sys.argv or "--dpi150" in sys.argv
+SCALE2 = "--scale2" in sys.argv or "--dpi150" in sys.argv
+tag = ("aware" if AWARE else "") + ("scale2" if SCALE2 else "") or "real"
+if AWARE:
     import ctypes
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -48,13 +52,22 @@ class V:
 e = Engine(SimReader(speed=20), cfg, V())
 threading.Thread(target=e.run, daemon=True).start()
 ov = Overlay(e, V(), cfg, on_quit=lambda: os._exit(0))
-if tag == "dpi150":
+if SCALE2:
     ov.root.tk.call("tk", "scaling", 2.0)     # 150% 배율과 같은 글자 크기
 print(tag, "screen", ov.root.winfo_screenwidth(), ov.root.winfo_screenheight(),
       "scaling", ov.root.tk.call("tk", "scaling"))
 
 
 def shot(name):
+    try:
+        _shot(name)
+    except BaseException:
+        import traceback
+        traceback.print_exc()
+
+
+def _shot(name):
+    print("shot", name, flush=True)
     ov.root.update()
     img = ImageGrab.grab()
     buf = io.BytesIO()
@@ -63,6 +76,7 @@ def shot(name):
 
 
 def open_settings():
+    print("opening", flush=True)
     w = SetupWizard(master=ov.root, tab="ai", on_saved=lambda c: None)
     print("wizard", w.root.winfo_width(), w.root.winfo_height())
     ov.root.after(2500, lambda: shot("ai"))
