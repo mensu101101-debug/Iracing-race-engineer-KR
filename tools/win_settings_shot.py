@@ -17,8 +17,31 @@ import tkinter as tk                     # noqa: E402
 from PIL import ImageGrab                # noqa: E402
 from setup_wizard import SetupWizard     # noqa: E402
 
+import ctypes  # noqa: E402
+
+
+def dpi_state(tag):
+    """지금 프로세스의 화면 배율(DPI) 처리 방식: 0 = 모름(배율 무시), 1 = 시스템, 2 = 모니터별."""
+    try:
+        v = ctypes.c_int()
+        ctypes.windll.shcore.GetProcessDpiAwareness(None, ctypes.byref(v))
+        ctx = ctypes.windll.user32.GetThreadDpiAwarenessContext()
+        aw = ctypes.windll.user32.GetAwarenessFromDpiAwarenessContext(ctx)
+        print(f"DPI {tag}: process={v.value} thread={aw}")
+    except Exception as e:
+        print(f"DPI {tag}: ? {e}")
+
+
+dpi_state("start")
 root = tk.Tk()
 root.withdraw()
+dpi_state("after Tk")
+if "--wheel" in sys.argv:                    # 실제 프로그램처럼 휠 입력(pygame/SDL)을 먼저 켬
+    from wheel import WheelInput   # noqa: E402
+    WheelInput({})
+    import time as _t
+    _t.sleep(1.5)
+    dpi_state("after wheel (pygame)")
 print("screen", root.winfo_screenwidth(), root.winfo_screenheight(), "scaling", root.tk.call("tk", "scaling"))
 w = SetupWizard(master=root, tab="ai", on_saved=lambda c: None)
 plan = [("ai", 2500), ("sound", 1500), ("colors", 1500), ("ai", 1500)]
