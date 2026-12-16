@@ -83,5 +83,11 @@
   "voice_hold_on": true,
   "voice_auto_briefing_s": 0,
   "stt_engine": "auto",
-  "quick_answers": true
+  "quick_answers": true,
+  "ai_mode": "free",
+  "openai_api_key": "",
+  "openai_models": [
+    "gpt-6-luna",
+    "gpt-6.1-terra"
+  ]
 }

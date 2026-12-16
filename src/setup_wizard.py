@@ -51,8 +51,28 @@ DEFAULT_VOICES = ["ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural", "ko-KR
 SAMPLE = "이번 랩 박스, 박스. 연료 사십오 리터 넣을 거야. 앞차랑 일 점 이 초."
 
 
+# 더 좋은 답변 (유료 · 선택): 크레딧이 있는 사람만
+PREMIUM = [
+    {"id": "claude", "name": "Claude", "key": "anthropic_api_key", "url": "https://console.anthropic.com/settings/keys",
+     "models": [("claude-haiku-5-5", "Haiku 5.5 (빠름 · 저렴, 추천)"), ("claude-sonnet-5-5", "Sonnet 5.5 (더 똑똑 · 조금 느림)")],
+     "model_key": "claude_model"},
+    {"id": "openai", "name": "ChatGPT", "key": "openai_api_key", "url": "https://platform.openai.com/api-keys",
+     "models": [("gpt-6-luna", "GPT-6 Luna (빠름 · 저렴, 추천)"), ("gpt-6.1-terra", "GPT-6.1 Terra (빠름 · 더 자연스러움)"),
+                ("gpt-6.1-sol", "GPT-6.1 Sol (가장 똑똑 · 느림 · 비쌈)")],
+     "model_key": "openai_models"},
+]
+
+
 def has_any_key(cfg):
-    return any(cfg.get(p["key"]) for p in PROVIDERS) or bool(cfg.get("anthropic_api_key"))
+    return any(cfg.get(p["key"]) for p in PROVIDERS) or any(cfg.get(p["key"]) for p in PREMIUM)
+
+
+def test_premium(pid, key):
+    if pid == "claude":
+        import anthropic
+        c = anthropic.Anthropic(api_key=key, timeout=8, max_retries=0)
+        return len(list(c.models.list(limit=5).data)) > 0
+    return test_key("https://api.openai.com/v1", key)
 
 
 def test_key(base, key):
@@ -190,8 +210,91 @@ class SetupWizard:
             st = tk.Label(row, text="", fg=DIM, bg=PANEL, font=self.F(9))
             st.pack(side="left", padx=6)
             self.status[p["key"]] = st
+        self._premium_box(f)
         tk.Label(f, text="붙여넣기: 칸 클릭 → Ctrl+V. 키는 비밀번호처럼 다른 사람에게 보여주지 마세요.",
                  fg=DIM, bg=BG, font=self.F(9)).pack(anchor="w", pady=(4, 0))
+
+    def _premium_box(self, f):
+        """더 좋은 답변 (유료 · 선택): 기본은 무료 Groq. 크레딧이 있으면 Claude / ChatGPT를 먼저 씀."""
+        box = self._box(f, "더 좋은 답변 (유료 · 선택)",
+                        "크레딧이 있으면 Claude나 ChatGPT를 먼저 써요. 크레딧이 떨어지거나 오류가 나면 자동으로 무료 AI로 "
+                        "넘어가요. 라디오 체크·간격·연료 같은 빠른 대답은 어느 쪽이든 AI 없이 바로 대답해요.")
+        self.ai_mode = tk.StringVar(value=self.cfg.get("ai_mode", "free"))
+        row = tk.Frame(box, bg=PANEL)
+        row.grid(row=2, column=0, columnspan=4, sticky="w", pady=(6, 2))
+        for val, text in (("free", "기본 (무료 · Groq)"), ("claude", "Claude 먼저"), ("openai", "ChatGPT 먼저")):
+            tk.Radiobutton(row, text=text, value=val, variable=self.ai_mode, bg=PANEL, fg=FG, selectcolor="#0E0E0E",
+                           activebackground=PANEL, activeforeground=FG, highlightthickness=0,
+                           font=self.F(10, "bold")).pack(side="left", padx=(0, 14))
+        self.prem_model = {}
+        for i, p in enumerate(PREMIUM):
+            r = 3 + i
+            tk.Label(box, text=p["name"], fg=FG, bg=PANEL, font=self.F(9, "bold"), width=8, anchor="w").grid(
+                row=r, column=0, sticky="w", pady=2)
+            e = tk.Entry(box, width=26, show="•", font=("Consolas", 9), bg="#0E0E0E", fg=FG, insertbackground=FG,
+                         relief="flat")
+            e.insert(0, self.cfg.get(p["key"], ""))
+            e.grid(row=r, column=1, sticky="w", padx=4, ipady=2)
+            m = tk.Menu(e, tearoff=0)
+            m.add_command(label="붙여넣기", command=lambda e=e: e.event_generate("<<Paste>>"))
+            m.add_command(label="모두 지우기", command=lambda e=e: e.delete(0, "end"))
+            e.bind("<Button-3>", lambda ev, m=m: m.tk_popup(ev.x_root, ev.y_root))
+            self.entries[p["key"]] = e
+            cur = self.cfg.get(p["model_key"])
+            cur = cur[0] if isinstance(cur, list) and cur else cur
+            labels = [t for _m, t in p["models"]]
+            cur_label = next((t for mid, t in p["models"] if mid == cur), labels[0])
+            cb, var = self._combo(box, labels, cur_label, width=30)
+            cb.grid(row=r, column=2, sticky="w", padx=4)
+            self.prem_model[p["id"]] = (var, p)
+            btns = tk.Frame(box, bg=PANEL)
+            btns.grid(row=r, column=3, sticky="w")
+            self._btn(btns, "키 발급", lambda u=p["url"]: webbrowser.open(u)).pack(side="left")
+            self._btn(btns, "테스트", lambda p=p: self._test_premium(p)).pack(side="left", padx=4)
+        self.prem_status = tk.Label(box, text="", fg=DIM, bg=PANEL, font=self.F(9))
+        self.prem_status.grid(row=5, column=0, columnspan=4, sticky="w", pady=(2, 0))
+
+    def _test_premium(self, p):
+        key = self.entries[p["key"]].get().strip()
+        if not key:
+            self.prem_status.config(text=f"{p['name']} 키를 먼저 넣어주세요", fg=BAD)
+            return
+        self.prem_status.config(text=f"{p['name']} 확인 중...", fg=DIM)
+
+        def run():
+            try:
+                ok = test_premium(p["id"], key)
+                msg, color = (f"{p['name']} 연결 성공 ✓", GOOD) if ok else (f"{p['name']}: 모델이 없음", BAD)
+            except Exception as e:
+                low = str(e).lower()
+                if any(k in low for k in ("401", "403", "invalid", "api key", "authentication")):
+                    msg = f"{p['name']} 키가 틀렸어요"
+                elif "credit" in low or "quota" in low or "billing" in low or "insufficient" in low:
+                    msg = f"{p['name']} 크레딧이 없어요"
+                elif any(k in low for k in ("connect", "timeout", "timed out")):
+                    msg = "인터넷 연결을 확인해 주세요"
+                else:
+                    msg = f"{p['name']} 오류: {str(e)[:50]}"
+                color = BAD
+            self.root.after(0, lambda: self.prem_status.config(text=msg, fg=color))
+        threading.Thread(target=run, daemon=True).start()
+
+    def _premium_settings(self):
+        if not hasattr(self, "ai_mode"):
+            return {}
+        out = {"ai_mode": self.ai_mode.get()}
+        for pid, (var, p) in self.prem_model.items():
+            mid = next((m for m, t in p["models"] if t == var.get()), p["models"][0][0])
+            if p["model_key"] == "openai_models":
+                rest = [m for m, _t in p["models"] if m != mid and m != "gpt-6.1-sol"]
+                out["openai_models"] = [mid] + rest            # 고른 모델 → 안 되면 다른 모델
+            else:
+                out["claude_model"] = mid
+        if out["ai_mode"] != "free":
+            need = next(p for p in PREMIUM if p["id"] == out["ai_mode"])
+            if not self.entries[need["key"]].get().strip():
+                out["ai_mode"] = "free"                          # 키가 없으면 무료로
+        return out
 
     def _test_key(self, p):
         key = self.entries[p["key"]].get().strip()
@@ -1041,6 +1144,7 @@ class SetupWizard:
         self.cfg.update(self._cover_settings())
         self.cfg.update(self._auto_settings())
         self.cfg.update(self._color_settings())
+        self.cfg.update(self._premium_settings())
         self.cfg.update(self._word_settings())
         self.path.write_text(json.dumps(self.cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         self.saved = True

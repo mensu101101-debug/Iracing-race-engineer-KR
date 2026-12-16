@@ -1,3 +1,22 @@
+## iRacing Race Engineer KR v0.4.5
+
+제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo
+
+### 더 좋은 답변 (유료 · 선택)
+- 기본은 그대로 **무료 Groq**
+- 크레딧이 있으면 설정 → AI 키 → **더 좋은 답변**에서 **Claude 먼저** 또는 **ChatGPT 먼저**를 고를 수 있어요
+  - Claude: Haiku 5.5 (빠름 · 저렴, 추천) / Sonnet 5.5 (더 똑똑)
+  - ChatGPT: GPT-6 Luna (빠름 · 저렴, 추천) / GPT-6.1 Terra / GPT-6.1 Sol (가장 똑똑 · 느림 · 비쌈)
+- 크레딧이 떨어지거나 오류가 나면 **자동으로 무료 AI로** 넘어가요
+- 라디오 체크 · 간격 · 연료 · 페이스 같은 빠른 대답은 어느 쪽이든 AI 없이 바로 대답 (크레딧 안 씀)
+
+### 이전 버전에서 올 때
+알림 창에서 "지금 업데이트"를 누르면 끝이에요. 아무것도 안 바꾸면 지금처럼 무료로 동작해요.
+
+버그 제보: Discord @chiyokokutsuki
+
+---
+
 ## iRacing Race Engineer KR v0.4.4
 
 제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo

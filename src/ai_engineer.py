@@ -20,10 +20,14 @@ PROVIDERS = {
              "effort": "low", "rpm": 30},
     "openrouter": {"label": "OpenRouter", "base_url": "https://openrouter.ai/api/v1", "key": "openrouter_api_key",
                    "env": "OPENROUTER_API_KEY", "models": ["openrouter/free"], "effort": None, "rpm": 20},
+    # 유료 (크레딧 있는 사람만, 설정 → AI 키 → "더 좋은 답변")
+    "openai": {"label": "ChatGPT", "base_url": "https://api.openai.com/v1", "key": "openai_api_key",
+               "env": "OPENAI_API_KEY", "models": ["gpt-6-luna", "gpt-6.1-terra"], "effort": "none", "rpm": 60},
     "local": {"label": "내 PC (Ollama)", "base_url": "http://localhost:11434/v1", "key": None,
               "models": ["qwen3:4b"], "effort": None, "rpm": 999},
 }
-DEFAULT_ORDER = ["gemini", "groq", "openrouter", "claude", "local"]
+DEFAULT_ORDER = ["groq", "gemini", "openrouter", "claude", "openai", "local"]
+PREMIUM = {"claude": "Claude", "openai": "ChatGPT"}
 # 회사에서 서비스가 끝난 모델 (예전 config.json에 남아 있어도 건너뜀)
 RETIRED = {"llama-3.3-70b-versatile", "llama-3.1-8b-instant", "llama3-70b-8192", "llama3-8b-8192",
            "llama-3.3-70b-specdec", "gemma2-9b-it", "mixtral-8x7b-32768"}
@@ -321,6 +325,17 @@ class AIEngineer:
         if cfg.get("ai_backend") in order:                   # 예전 설정 호환: 먼저 쓸 AI
             order.remove(cfg["ai_backend"])
             order.insert(0, cfg["ai_backend"])
+        for name in DEFAULT_ORDER:                           # 예전 설정에 없는 AI는 뒤에 붙임
+            if name not in order:
+                order.append(name)
+        mode = cfg.get("ai_mode", "free")                    # free = 무료(Groq 등) / claude / openai
+        for name in PREMIUM:
+            if name in order:
+                order.remove(name)
+        if mode in PREMIUM:
+            order.insert(0, mode)                            # 유료 AI 먼저, 안 되면 무료 AI로
+        else:
+            order += [n for n in PREMIUM if cfg.get("premium_fallback", False)]
         self.order = order
         try:
             from openai import OpenAI
