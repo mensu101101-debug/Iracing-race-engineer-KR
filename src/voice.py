@@ -223,6 +223,9 @@ class Voice:
         except Exception as e:
             print(f"[음성] edge-tts를 못 씀 → Windows 음성 사용: {e}")
         from audio_devices import resolve
+        from tts_engines import CloudTTS
+        cloud = CloudTTS()
+        cloud_fail, cloud_off_until = 0, 0.0
         edge_fail = 0
         edge_off_until = 0.0
         while True:
@@ -244,16 +247,36 @@ class Voice:
                 text = compact_text(text)
             device = resolve(c.get("audio_output_device"), "output")
             gain = float(c.get("output_gain", 1.0))
+
+            def out(audio, sr):
+                audio = trim_silence(audio, sr)
+                if c.get("radio_effect", False):
+                    audio = radio_filter(audio, sr)
+                    audio = np.concatenate([audio, np.zeros(int(sr * 0.3), dtype=np.float32)])
+                play(audio, sr, device, gain)
+
+            # 더 자연스러운 목소리 엔진 (Gemini · ElevenLabs · 타입캐스트). 실패하면 아래 Edge로
+            engine = c.get("voice_engine", "edge")
+            if engine != "edge" and (override is not None or time.time() >= cloud_off_until):
+                try:
+                    t0 = time.time()
+                    out(*cloud.synth(text, c))
+                    if override is not None:
+                        print(f"[음성] {engine} 미리 듣기 ({time.time() - t0:.1f}초 걸림)")
+                    cloud_fail = 0
+                    continue
+                except Exception as e:
+                    cloud_fail += 1
+                    print(f"[음성] {engine} 실패 → 이번엔 Edge 목소리: {str(e)[:160]}")
+                    if cloud_fail >= 3:
+                        print(f"[음성] {engine} 3번 연속 실패 → 2분 동안 Edge 목소리 사용")
+                        cloud_off_until = time.time() + 120
+                        cloud_fail = 0
             use_edge = c.get("tts_engine", "edge") == "edge"
             if edge is not None and use_edge and time.time() >= edge_off_until:
                 try:
-                    audio, sr = edge.synth(text, c.get("edge_voice", "ko-KR-InJoonNeural"),
-                                           c.get("edge_rate", "+10%"), c.get("edge_volume", "+0%"))
-                    audio = trim_silence(audio, sr)
-                    if c.get("radio_effect", False):
-                        audio = radio_filter(audio, sr)
-                        audio = np.concatenate([audio, np.zeros(int(sr * 0.3), dtype=np.float32)])
-                    play(audio, sr, device, gain)
+                    out(*edge.synth(text, c.get("edge_voice", "ko-KR-InJoonNeural"),
+                                    c.get("edge_rate", "+10%"), c.get("edge_volume", "+0%")))
                     edge_fail = 0
                     continue
                 except Exception as e:

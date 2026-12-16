@@ -90,6 +90,51 @@ def _pct(text, default):
         return default
 
 
+class ScrollTab:
+    """탭 하나: 내용이 창보다 길면 오른쪽 스크롤바 + 마우스 휠로 스크롤."""
+
+    def __init__(self, parent):
+        self.canvas = tk.Canvas(parent, bg=BG, highlightthickness=0, bd=0)
+        self.bar = ttk.Scrollbar(parent, orient="vertical", command=self.canvas.yview,
+                                 style="TRL.Vertical.TScrollbar")
+        self.canvas.configure(yscrollcommand=self._on_scroll)
+        self.bar.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.inner = tk.Frame(self.canvas, bg=BG, padx=6, pady=8)
+        self._win = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
+        self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<Configure>", self._fit_width)
+        for w in (self.canvas, self.inner):
+            w.bind("<Enter>", lambda e: self._wheel(True))
+            w.bind("<Leave>", lambda e: self._wheel(False))
+
+    def _on_scroll(self, first, last):
+        self.bar.set(first, last)
+        # 다 보이면 스크롤바 숨김
+        if float(first) <= 0.0 and float(last) >= 1.0:
+            if self.bar.winfo_ismapped():
+                self.bar.pack_forget()
+        elif not self.bar.winfo_ismapped():
+            self.bar.pack(side="right", fill="y", before=self.canvas)
+
+    def _fit_width(self, e):
+        self.canvas.itemconfigure(self._win, width=max(e.width, self.inner.winfo_reqwidth()))
+
+    def _wheel(self, on):
+        if on:
+            self.canvas.bind_all("<MouseWheel>", self._scroll)                 # Windows
+            self.canvas.bind_all("<Button-4>", lambda e: self.canvas.yview_scroll(-3, "units"))   # 리눅스
+            self.canvas.bind_all("<Button-5>", lambda e: self.canvas.yview_scroll(3, "units"))
+        else:
+            self.canvas.unbind_all("<MouseWheel>")
+            self.canvas.unbind_all("<Button-4>")
+            self.canvas.unbind_all("<Button-5>")
+
+    def _scroll(self, e):
+        if self.bar.winfo_ismapped():
+            self.canvas.yview_scroll(int(-e.delta / 120) * 3, "units")
+
+
 class SetupWizard:
     def __init__(self, master=None, first_run=False, tab=None, voice=None, on_saved=None, on_cover_test=None,
                  wheel=None, classes_fn=None):
@@ -104,7 +149,7 @@ class SetupWizard:
         r = self.root
         r.title(f"{APP_NAME} 설정")
         r.configure(bg=BG)
-        r.resizable(False, False)
+        r.resizable(True, True)              # 화면이 작거나 배율이 크면 크기를 바꿀 수 있게
         r.attributes("-topmost", True)
         self.F = lambda size, w="normal": (FONT, size, w)
         self._style()
@@ -114,30 +159,55 @@ class SetupWizard:
         tk.Label(r, text=f"제작: 서민수 (TRL Racing) · Discord {DISCORD} · iRacing {IRACING_NAME}",
                  fg=DIM, bg=BG, font=self.F(9)).pack(anchor="w", padx=20)
 
-        self.nb = ttk.Notebook(r, style="TRL.TNotebook")
-        self.nb.pack(fill="both", padx=16, pady=10)
-        self.tabs = {}
-        for key, title, build in (("ai", "  AI 키  ", self._tab_ai), ("hotkey", "  단축키  ", self._tab_hotkeys),
-                                  ("sound", "  소리  ", self._tab_sound), ("auto", "  자동 음성  ", self._tab_auto),
-                                  ("mic", "  마이크  ", self._tab_mic), ("words", "  단어집  ", self._tab_words),
-                                  ("colors", "  오버레이 색  ", self._tab_colors),
-                                  ("cover", "  셋업 가림막  ", self._tab_cover)):
-            f = tk.Frame(self.nb, bg=BG, padx=6, pady=8)
-            self.nb.add(f, text=title)
-            self.tabs[key] = f
-            build(f)
-        if tab in self.tabs:
-            self.nb.select(self.tabs[tab])
-
+        # 저장·닫기 버튼은 창 맨 아래에 먼저 붙임 → 창이 작아도 절대 안 잘림
         btns = tk.Frame(r, bg=BG)
-        btns.pack(fill="x", padx=20, pady=(0, 14))
+        btns.pack(side="bottom", fill="x", padx=20, pady=(0, 14))
         tk.Label(btns, text="저장하면 실행 중인 프로그램에도 바로 적용돼요.", fg=DIM, bg=BG,
                  font=self.F(9)).pack(side="left")
         tk.Button(btns, text="저장", command=self.save, bg=ORANGE, fg="black", relief="flat",
                   font=self.F(11, "bold"), padx=18, pady=4).pack(side="right")
         tk.Button(btns, text="나중에 하기" if first_run else "닫기", command=self.close, bg="#333333", fg=FG,
                   relief="flat", font=self.F(10), padx=12, pady=4).pack(side="right", padx=8)
+
+        self.nb = ttk.Notebook(r, style="TRL.TNotebook")
+        self.nb.pack(fill="both", expand=True, padx=16, pady=10)
+        self.tabs = {}
+        self.scrolls = []
+        for key, title, build in (("ai", "  AI 키  ", self._tab_ai), ("hotkey", "  단축키  ", self._tab_hotkeys),
+                                  ("sound", "  소리  ", self._tab_sound), ("auto", "  자동 음성  ", self._tab_auto),
+                                  ("mic", "  마이크  ", self._tab_mic), ("words", "  단어집  ", self._tab_words),
+                                  ("colors", "  오버레이 색  ", self._tab_colors),
+                                  ("cover", "  셋업 가림막  ", self._tab_cover)):
+            outer = tk.Frame(self.nb, bg=BG)
+            self.nb.add(outer, text=title)
+            self.tabs[key] = outer
+            sc = ScrollTab(outer)                # 탭 내용이 창보다 길면 스크롤
+            self.scrolls.append(sc)
+            build(sc.inner)
+        if tab in self.tabs:
+            self.nb.select(self.tabs[tab])
         r.protocol("WM_DELETE_WINDOW", self.close)
+        self._fit_to_screen()
+
+    def _fit_to_screen(self):
+        """창 크기를 화면 안에 맞춤 (Windows 배율 125%·150%여도 작업 표시줄 위로)."""
+        r = self.root
+        r.update_idletasks()
+        need_w = max(sc.inner.winfo_reqwidth() for sc in self.scrolls) + 24
+        need_h = max(sc.inner.winfo_reqheight() for sc in self.scrolls)
+        extra_h = r.winfo_reqheight() - max(sc.canvas.winfo_reqheight() for sc in self.scrolls)
+        sw, sh = r.winfo_screenwidth(), r.winfo_screenheight()
+        avail_h = sh - 90 - extra_h                      # 작업 표시줄 + 창 제목줄 여유
+        h = max(200, min(need_h, avail_h))
+        for sc in self.scrolls:
+            sc.canvas.configure(width=need_w, height=h)
+        r.update_idletasks()
+        w = min(r.winfo_reqwidth(), sw - 40)
+        total_h = min(r.winfo_reqheight(), sh - 70)
+        x = max(0, (sw - w) // 2)
+        y = max(0, min((sh - total_h) // 2 - 20, 40))
+        r.geometry(f"{w}x{total_h}+{x}+{y}")
+        r.minsize(min(w, 600), min(total_h, 420))
 
     # ---------------------------------------------------------------- 공통
     def _style(self):
@@ -147,6 +217,8 @@ class SetupWizard:
         except Exception:
             pass
         st.configure("TRL.TNotebook", background=BG, borderwidth=0)
+        st.configure("TRL.Vertical.TScrollbar", background="#3A3A3A", troughcolor=BG, bordercolor=BG,
+                     arrowcolor=FG, lightcolor="#3A3A3A", darkcolor="#3A3A3A")
         st.configure("TRL.TNotebook.Tab", background="#2A2A2A", foreground=FG, padding=(10, 5),
                      font=(FONT, 10, "bold"))
         st.map("TRL.TNotebook.Tab", background=[("selected", ORANGE)], foreground=[("selected", "black")])
@@ -465,7 +537,9 @@ class SetupWizard:
         self._btn(box, "새로고침", lambda: self.out_cb.configure(values=list_devices("output"))).grid(
             row=2, column=3, padx=6, pady=(6, 0))
 
-        box = self._box(f, "목소리")
+        self._engine_box(f)
+
+        box = self._box(f, "Edge 목소리 · 공통 설정", "말 속도·볼륨·무전 효과는 모든 엔진에 적용돼요.")
         self.voice_cb, self.voice_var = self._combo(box, DEFAULT_VOICES, c.get("edge_voice", DEFAULT_VOICES[0]))
         self.voice_cb.grid(row=2, column=0, columnspan=3, sticky="w", pady=(6, 0))
         threading.Thread(target=self._load_voices, daemon=True).start()
@@ -489,11 +563,106 @@ class SetupWizard:
         for r, (var, text) in enumerate(((self.radio_var, "무전 효과 (팀 무전처럼 지직거리는 소리)"),
                                          (self.compact_var, "문장 사이 쉬는 시간 줄이기"))):
             tk.Checkbutton(box, text=text, variable=var, bg=PANEL, fg=FG, selectcolor="#0E0E0E",
-                           activebackground=PANEL, activeforeground=FG, font=self.F(10)).grid(
-                row=5 + r, column=0, columnspan=4, sticky="w")
+                           activebackground=PANEL, activeforeground=FG, highlightthickness=0,
+                           font=self.F(10)).grid(row=5 + r, column=0, columnspan=4, sticky="w")
         self._btn(box, "▶ 미리 듣기", self._preview, main=True).grid(row=7, column=0, sticky="w", pady=(8, 0))
         self.sound_status = tk.Label(box, text="", fg=DIM, bg=PANEL, font=self.F(9))
         self.sound_status.grid(row=7, column=1, columnspan=3, sticky="w", pady=(8, 0))
+
+    # ------------------------------------------------ 목소리 엔진
+    def _engine_box(self, f):
+        from tts_engines import (ENGINES, GEMINI_VOICES, ELEVEN_DEFAULT_VOICE, TYPECAST_DEFAULT_VOICE)
+        c = self.cfg
+        box = self._box(f, "목소리 엔진", "더 자연스러운 목소리를 고를 수 있어요. 고른 엔진이 안 되면(한도 초과·인터넷 오류) "
+                                       "자동으로 Edge 목소리로 말해요. 아래 ▶ 미리 듣기로 들어 보고 고르세요.")
+        self.engine_map = {t: k for k, t in ENGINES}
+        cur = next((t for k, t in ENGINES if k == c.get("voice_engine", "edge")), ENGINES[0][1])
+        self.engine_cb, self.engine_var = self._combo(box, [t for _k, t in ENGINES], cur, width=48)
+        self.engine_cb.grid(row=2, column=0, columnspan=5, sticky="w", pady=(6, 6))
+
+        def label(r, text):
+            tk.Label(box, text=text, fg=FG, bg=PANEL, font=self.F(9, "bold"), width=10, anchor="w").grid(
+                row=r, column=0, sticky="w", pady=2)
+
+        # Gemini: AI 키 탭의 Gemini 키를 그대로 씀
+        label(3, "Gemini")
+        self.gem_voice_map = {t: k for k, t in GEMINI_VOICES}
+        cur = next((t for k, t in GEMINI_VOICES if k == c.get("gemini_voice", "Charon")), GEMINI_VOICES[0][1])
+        self.gem_cb, self.gem_var = self._combo(box, [t for _k, t in GEMINI_VOICES], cur, width=34)
+        self.gem_cb.grid(row=3, column=1, columnspan=2, sticky="w", padx=4)
+        tk.Label(box, text="키는 AI 키 탭의 Gemini 키를 씀", fg=DIM, bg=PANEL, font=self.F(8)).grid(
+            row=3, column=3, columnspan=2, sticky="w")
+
+        self.tts_voice = {}
+        for r, (eid, name, key, url, cur_id, default_id) in enumerate((
+                ("elevenlabs", "ElevenLabs", "elevenlabs_api_key", "https://elevenlabs.io/app/settings/api-keys",
+                 c.get("elevenlabs_voice_id"), ELEVEN_DEFAULT_VOICE),
+                ("typecast", "타입캐스트", "typecast_api_key", "https://typecast.ai/developers/api",
+                 c.get("typecast_voice_id"), TYPECAST_DEFAULT_VOICE)), start=4):
+            label(r, name)
+            e = tk.Entry(box, width=20, show="•", font=("Consolas", 9), bg="#0E0E0E", fg=FG, insertbackground=FG,
+                         relief="flat")
+            e.insert(0, c.get(key, ""))
+            e.grid(row=r, column=1, sticky="w", padx=4, ipady=2)
+            m = tk.Menu(e, tearoff=0)
+            m.add_command(label="붙여넣기", command=lambda e=e: e.event_generate("<<Paste>>"))
+            m.add_command(label="모두 지우기", command=lambda e=e: e.delete(0, "end"))
+            e.bind("<Button-3>", lambda ev, m=m: m.tk_popup(ev.x_root, ev.y_root))
+            self.entries[key] = e
+            vid = cur_id or default_id
+            first = f"기본 목소리 ({vid[:10]}…)" if vid == default_id else f"지금 목소리 ({vid[:10]}…)"
+            cb, var = self._combo(box, [first], first, width=26)
+            cb.grid(row=r, column=2, sticky="w", padx=4)
+            self.tts_voice[eid] = {"cb": cb, "var": var, "map": {first: vid}, "entry": e}
+            btns = tk.Frame(box, bg=PANEL)
+            btns.grid(row=r, column=3, columnspan=2, sticky="w")
+            self._btn(btns, "키 발급", lambda u=url: webbrowser.open(u)).pack(side="left")
+            self._btn(btns, "목소리 목록", lambda eid=eid: self._load_tts_voices(eid)).pack(side="left", padx=4)
+        self.engine_status = tk.Label(box, text="", fg=DIM, bg=PANEL, font=self.F(9))
+        self.engine_status.grid(row=6, column=0, columnspan=5, sticky="w", pady=(4, 0))
+
+    def _load_tts_voices(self, eid):
+        from tts_engines import list_eleven_voices, list_typecast_voices
+        d = self.tts_voice[eid]
+        key = d["entry"].get().strip()
+        name = "ElevenLabs" if eid == "elevenlabs" else "타입캐스트"
+        if not key:
+            self.engine_status.config(text=f"{name} 키를 먼저 넣어주세요", fg=BAD)
+            return
+        self.engine_status.config(text=f"{name} 목소리 목록 불러오는 중...", fg=DIM)
+
+        def run():
+            try:
+                voices = (list_eleven_voices if eid == "elevenlabs" else list_typecast_voices)(key)
+                def ui():
+                    if not voices:
+                        self.engine_status.config(text=f"{name}: 목소리가 없어요", fg=BAD)
+                        return
+                    cur_id = d["map"].get(d["var"].get())
+                    d["map"] = {label: vid for vid, label in voices}
+                    d["cb"].configure(values=list(d["map"]))
+                    keep = next((lb for lb, vid in d["map"].items() if vid == cur_id), list(d["map"])[0])
+                    d["var"].set(keep)
+                    self.engine_status.config(text=f"{name} 목소리 {len(voices)}개. 고르고 ▶ 미리 듣기", fg=GOOD)
+                self.root.after(0, ui)
+            except Exception as e:
+                low = str(e).lower()
+                msg = (f"{name} 키가 틀렸어요" if any(k in low for k in ("401", "403", "invalid", "unauthorized"))
+                       else f"{name} 오류: {str(e)[:70]}")
+                self.root.after(0, lambda: self.engine_status.config(text=msg, fg=BAD))
+        threading.Thread(target=run, daemon=True).start()
+
+    def _engine_settings(self):
+        if not hasattr(self, "engine_var"):
+            return {}
+        out = {"voice_engine": self.engine_map.get(self.engine_var.get(), "edge"),
+               "gemini_voice": self.gem_voice_map.get(self.gem_var.get(), "Charon")}
+        for eid, d in self.tts_voice.items():
+            out[f"{eid}_voice_id"] = d["map"].get(d["var"].get())
+            out[f"{eid}_api_key"] = d["entry"].get().strip()
+        if "gemini_api_key" in self.entries:                 # 미리 듣기용: 아직 저장 안 한 키도 씀
+            out["gemini_api_key"] = self.entries["gemini_api_key"].get().strip()
+        return out
 
     def _load_voices(self):
         try:
@@ -514,6 +683,7 @@ class SetupWizard:
             "output_gain": round(self.gain.get() / 100, 2),
             "radio_effect": bool(self.radio_var.get()),
             "tts_compact": bool(self.compact_var.get()),
+            **self._engine_settings(),
         }
 
     def _preview(self):
@@ -521,7 +691,9 @@ class SetupWizard:
             from voice import Voice
             self.voice = Voice(dict(self.cfg), enabled=True)
         self.voice.preview(SAMPLE, self._sound_settings())
-        self.sound_status.config(text="재생 중... (인터넷이 느리면 1~2초 걸려요)", fg=DIM)
+        eng = self._engine_settings().get("voice_engine", "edge")
+        wait = "Gemini는 2~4초" if eng == "gemini" else "1~2초"
+        self.sound_status.config(text=f"재생 중... ({wait} 걸릴 수 있어요. 안 되면 Edge 목소리로 나와요)", fg=DIM)
 
     # ---------------------------------------------------------------- 마이크
     def _tab_mic(self, f):

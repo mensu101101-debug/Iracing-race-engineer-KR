@@ -89,5 +89,11 @@
   "openai_models": [
     "gpt-6-luna",
     "gpt-6.1-terra"
-  ]
+  ],
+  "voice_engine": "edge",
+  "gemini_voice": "Charon",
+  "elevenlabs_api_key": "",
+  "elevenlabs_voice_id": "",
+  "typecast_api_key": "",
+  "typecast_voice_id": ""
 }
