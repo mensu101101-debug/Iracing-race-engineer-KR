@@ -94,6 +94,9 @@ class Overlay:
         self.menu.add_command(label="Relative 창 보이기/숨기기", command=lambda: self.relative.toggle())
         self.menu.add_command(label="AI 무전 창 보이기/숨기기", command=lambda: self.radio.toggle())
         self.menu.add_command(label="음성 끄기/켜기", command=voice.toggle_mute)
+        self.menu.add_command(label="레이스 결과 저장 (평균 랩타임 포함)",
+                              command=lambda: __import__("threading").Thread(target=engine.save_results,
+                                                                              daemon=True).start())
         self.menu.add_command(label="셋업 가림막 켜기/끄기 (OBS)",
                               command=lambda: self.on_toggle_cover and self.on_toggle_cover())
         self.menu.add_separator()

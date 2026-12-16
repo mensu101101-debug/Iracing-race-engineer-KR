@@ -126,6 +126,7 @@ class IRacingReader:
                 "on_pit_road": bool(self._get("OnPitRoad", False)),
                 "position": self._get("PlayerCarPosition"),
                 "class_position": self._get("PlayerCarClassPosition"),
+                "session_num": session_num,
                 "time_remain": self._get("SessionTimeRemain"),
                 "laps_remain": None if laps_remain is None or laps_remain >= 32767 else laps_remain,
                 "gaps": _class_gaps(idx, f2, pos, meta.get("drivers", {})),
@@ -352,6 +353,7 @@ class SimReader:
         overall = sorted(cars, key=lambda i: -(cars[i]["lap"] + cars[i]["pct"]))
         return {
             "cars": cars,
+            "session_num": 0,
             "position": overall.index(0) + 1,
             "class_position": cars[0]["class_pos"],
             "time": now,

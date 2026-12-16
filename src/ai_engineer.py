@@ -83,6 +83,16 @@ def compact_context(ctx):
                          for o in st.get("options", [])]
         c["strategy"] = st
     c["recent_laps"] = (c.get("recent_laps") or [])[-3:]
+    if c.get("previous_events"):              # 예전 이벤트는 2개, 요점만
+        evs = []
+        for e in c["previous_events"][:2]:
+            evs.append({"date": e.get("date"), "sessions": e.get("sessions"),
+                        "pace": [{"type": p.get("type"),
+                                  "my_class": {k: (p.get("my_class") or {}).get(k)
+                                               for k in ("field_avg_s", "me")} | {
+                                      "top3": ((p.get("my_class") or {}).get("top5") or [])[:3]}}
+                                 for p in (e.get("pace") or [])]})
+        c["previous_events"] = evs
     for k in ("sector_fuel_l", "pit_loss_s_setting", "team", "car", "track"):
         c.pop(k, None)
     for k in ("results_this_event",):
@@ -115,6 +125,7 @@ SYSTEM_PROMPT = """너는 TRL 레이싱의 레이스 엔지니어. iRacing 드�
 랩 다운: class_leader(기본) / overall_leader("전체"). laps_down 0이면 같은 랩. on_track의 laps를 선두와의 차이로 쓰지 마.
 페이스: 각 차 last/best 와 my_last_lap_s/my_best_lap_s 비교 ("지난 랩 0.8초 빨라").
 피트: next_pit.laps_after_this_lap(몇 랩 뒤)와 at_end_of_lap(몇 번째 랩 끝)을 둘 다 말해. "13랩 뒤, 21랩 끝에 피트". 랩 번호를 남은 랩처럼 말하지 마.
+평균 랩타임: lap_stats_this_session(지금 세션, 깨끗한 랩만 평균). my_class.field_avg_s = 내 클래스 평균, top5 = 평균 빠른 순, me.rank_by_avg = 내 평균 순위. 예전 세션 평균은 previous_events[].pace.
 세션 기록: results_this_event(이번 이벤트의 연습·퀄리·레이스 결과), previous_events(예전 같은 트랙·차 이벤트). "지난 레이스 1등 랩타임" = 가장 최근 Race 세션의 p1_my_class.best_s (전체면 p1_overall), "가장 빠른 랩" = fastest_my_class. 없으면 기록이 없다고 해.
 전략: 안정적이면서 이득인 쪽. time_loss_s + risk_penalty_s 비교, 차이 작으면 덜 아끼는 쪽. "어디서 아껴?"는 where_to_save의 구간·몇 m 일찍 리프트·랩당 절약량.
 전략 바꾸라면 set_strategy, 다른 절약량이 궁금하면 plan_fuel_saving 도구.
@@ -198,7 +209,7 @@ class Transcriber:
             print(f"[음성인식] 불러오기 실패: {e}")
         self.ready.set()
 
-    def __call__(self, audio):
+    def __call__(self, audio, prompt=None):
         self.ready.wait(120)
         if self.model is None:
             return None
@@ -206,7 +217,7 @@ class Transcriber:
         # (예전처럼 "연료, 리터, 랩, ..." 목록을 주면 "트랙, 뒷차, 몇 초?"처럼 쉼표를 흉내 냄)
         segs, _ = self.model.transcribe(
             audio, language="ko", beam_size=1, vad_filter=True,
-            initial_prompt=STT_PROMPT)
+            initial_prompt=prompt or STT_PROMPT)
         text = " ".join(s.text.strip() for s in segs).strip()
         return clean_transcript(text) or None
 
@@ -219,6 +230,8 @@ class SpeechToText:
         self.cfg = cfg
         self.local = None
         self.groq = None
+        from glossary import Glossary
+        self.glossary = Glossary(cfg)          # 레이스 단어집 (설정 → 단어집)
         engine = cfg.get("stt_engine", "auto")
         key = cfg.get("groq_api_key") or os.environ.get("GROQ_API_KEY", "")
         if engine in ("auto", "groq") and key:
@@ -251,18 +264,28 @@ class SpeechToText:
         return buf.getvalue()
 
     def __call__(self, audio):
+        from glossary import log_transcript
+        prompt = self.glossary.stt_prompt()
+        raw, engine = None, "local"
         if self.groq is not None:
             t0 = time.time()
             try:
                 r = self.groq.audio.transcriptions.create(
                     model=self.cfg.get("groq_stt_model", GROQ_STT_MODEL), file=("q.wav", self._wav(audio)),
-                    language="ko", prompt=STT_PROMPT, temperature=0)
-                text = clean_transcript((r.text or "").strip())
+                    language="ko", prompt=prompt, temperature=0)
+                raw, engine = clean_transcript((r.text or "").strip()), "groq"
                 print(f"[음성인식] Groq {time.time() - t0:.1f}초")
-                return text or None
             except Exception as e:
                 print(f"[음성인식] Groq 실패 → 내 PC로: {_err_detail(e)[:160]}")
-        return self._local()(audio)
+        if raw is None:
+            raw = self._local()(audio, prompt=prompt)
+        if not raw:
+            return None
+        text = self.glossary.correct(raw)
+        if text != raw:
+            print(f"[단어집] '{raw}' → '{text}'")
+        log_transcript(text if text == raw else f"{raw}  →  {text}", engine)
+        return text
 
 
 def clean_transcript(text):
@@ -271,11 +294,6 @@ def clean_transcript(text):
     t = re.sub(r"\s*[,，、]\s*", " ", text)             # 쉼표 → 띄어쓰기
     t = re.sub(r"(?<=[가-힣a-zA-Z])\.\s+(?=\S)", " ", t)  # 문장 중간 마침표 (소수점은 그대로)
     t = re.sub(r"\s+", " ", t).strip()
-    for wrong, right in (("뒷차", "뒤차"), ("앞 차", "앞차"), ("뒤 차", "뒤차"), ("피트인", "피트 인"),
-                         ("리프트 앤 코스트", "리프트앤코스트"), ("풀 푸시", "풀푸시"),
-                         ("오디오 체크", "라디오 체크"), ("레디오 체크", "라디오 체크"), ("라디오체크", "라디오 체크"),
-                         ("전체 클라스", "전체 클래스"), ("클라스", "클래스"), ("랩 다운", "랩다운")):
-        t = t.replace(wrong, right)
     return t
 
 
@@ -371,6 +389,8 @@ class AIEngineer:
 
     # 글자로 질문 (테스트용)
     def ask_text(self, text):
+        from glossary import Glossary
+        text = Glossary(self.cfg).correct(text)
         self.busy = True
         try:
             self._answer(text)
@@ -474,7 +494,8 @@ class AIEngineer:
         t0 = time.time()
         for _ in range(3):        # 도구를 쓰면 결과를 주고 한 번 더 부름
             resp = self.client.messages.create(
-                model=self.cfg.get("claude_model") or self.cfg.get("ai_model", "claude-haiku-5-5"), max_tokens=300, system=SYSTEM_PROMPT,
+                model=self.cfg.get("claude_model") or self.cfg.get("ai_model", "claude-haiku-5-5"), max_tokens=300,
+                system=SYSTEM_PROMPT + "\n" + __import__("glossary").LLM_GLOSSARY,
                 tools=TOOLS, messages=messages)
             texts = [b.text for b in resp.content if b.type == "text"]
             uses = [b for b in resp.content if b.type == "tool_use"]
@@ -532,7 +553,8 @@ class AIEngineer:
     def _openai_loop(self, name, model, messages, tools):
         client = self.oa[name]
         t0 = time.time()
-        msgs = [{"role": "system", "content": SYSTEM_PROMPT}] + list(messages)
+        from glossary import LLM_GLOSSARY
+        msgs = [{"role": "system", "content": SYSTEM_PROMPT + "\n" + LLM_GLOSSARY}] + list(messages)
         # 생각 시간 최소화 → 빠른 대답. 모델이 안 받는 값이면 다음 값으로
         effort = self.cfg.get(f"{name}_reasoning_effort", PROVIDERS[name]["effort"])
         efforts = list(dict.fromkeys([effort, "minimal", "low", None])) if effort else [None]

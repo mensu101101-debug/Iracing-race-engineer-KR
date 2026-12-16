@@ -49,6 +49,8 @@ class Engine:
         self._team_sent = 0.0
         self._was_driving = False
         self._team_called = set()
+        from lapstats import LapStats
+        self.lapstats = LapStats()   # 모든 차 랩타임 → 평균 랩타임
 
     def _load_corners(self):
         try:
@@ -81,6 +83,7 @@ class Engine:
             except Exception as e:
                 print(f"[기록] {e}")
         self.fuel.set_car_track(meta.get("track"), meta.get("car"))
+        self._track_laps(s, meta)
         if not s["driving"]:
             with self.lock:
                 self.connected, self.state, self.meta = True, s, meta
@@ -374,6 +377,13 @@ class Engine:
             "pit_loss_s_setting": self.cfg["pit_loss_s"],
             "strategy_selected_by_driver": v["selected"],
         }
+        # 평균 랩타임 (이 세션, 프로그램이 본 랩만)
+        try:
+            pace = self.lapstats.summary(meta)
+            if pace:
+                ctx["lap_stats_this_session"] = pace
+        except Exception:
+            pass
         # 세션 결과: 이번 이벤트(연습·퀄리·레이스) + 예전에 같은 트랙·차로 달린 이벤트
         if meta.get("session_results"):
             ctx["results_this_event"] = meta["session_results"]
@@ -381,7 +391,9 @@ class Engine:
             import session_log
             prev = session_log.previous_events(meta.get("track"), meta.get("car"), meta.get("subsession_id"))
             if prev:
-                ctx["previous_events"] = [{"date": e["date"], "sessions": e["sessions"]} for e in prev]
+                ctx["previous_events"] = [{"date": e["date"], "sessions": e.get("sessions"),
+                                           "pace": [{k: p.get(k) for k in ("type", "my_class", "by_class_avg_s")}
+                                                    for p in e.get("pace", [])]} for e in prev]
         except Exception:
             pass
         if res.get("ok"):
@@ -407,6 +419,43 @@ class Engine:
         else:
             ctx["strategy_unavailable_reason"] = res.get("reason")
         return ctx
+
+    # ------------------------------------------------------- 평균 랩타임 · 결과 저장
+    def _track_laps(self, s, meta):
+        key = (s.get("session_num"), meta.get("track"), s.get("session_type"))
+        ls = self.lapstats
+        if ls.key is not None and key != ls.key and ls.laps:
+            # 세션이 바뀜 (연습 → 퀄리 → 레이스) → 끝난 세션의 평균 랩타임 자동 저장
+            self._save_pace(meta, ls.key, manual=False)
+        try:
+            ls.update(s, meta)
+        except Exception as e:
+            print(f"[랩 기록] {e}")
+
+    def _save_pace(self, meta, key, manual):
+        import session_log
+        pace = self.lapstats.summary(meta)
+        session = {"num": key[0], "type": key[2]} if key else None
+        ok = session_log.record(meta, pace=pace, session=session, manual=manual)
+        if ok:
+            print(f"[기록] {'수동' if manual else '자동'} 저장: {session} 평균 랩타임 "
+                  f"{(pace or {}).get('my_class', {}) and pace['my_class'].get('drivers')}명")
+        return ok
+
+    def save_results(self):
+        """'레이스 결과 저장' 버튼: 지금 세션 결과 + 모든 차 평균 랩타임을 파일에 저장."""
+        with self.lock:
+            meta = self.meta
+        if not meta:
+            self.voice.say("iRacing에 연결돼 있을 때 저장할 수 있어.")
+            return False
+        ok = self._save_pace(meta, self.lapstats.key, manual=True)
+        n = len(self.lapstats.laps)
+        if ok:
+            self.voice.say(f"결과 저장했어. 차 {n}대 랩타임 기록." if n else "결과 저장했어.")
+        else:
+            self.voice.say("저장할 결과가 아직 없어.")
+        return ok
 
     # ------------------------------------------------------- 팀 모드
     TEAM_FRESH_S = 6.0

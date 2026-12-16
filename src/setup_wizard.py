@@ -99,7 +99,8 @@ class SetupWizard:
         self.tabs = {}
         for key, title, build in (("ai", "  AI 키  ", self._tab_ai), ("hotkey", "  단축키  ", self._tab_hotkeys),
                                   ("sound", "  소리  ", self._tab_sound), ("auto", "  자동 음성  ", self._tab_auto),
-                                  ("mic", "  마이크  ", self._tab_mic), ("colors", "  오버레이 색  ", self._tab_colors),
+                                  ("mic", "  마이크  ", self._tab_mic), ("words", "  단어집  ", self._tab_words),
+                                  ("colors", "  오버레이 색  ", self._tab_colors),
                                   ("cover", "  셋업 가림막  ", self._tab_cover)):
             f = tk.Frame(self.nb, bg=BG, padx=6, pady=8)
             self.nb.add(f, text=title)
@@ -142,12 +143,12 @@ class SetupWizard:
         self.root.option_add("*TCombobox*Listbox.selectForeground", "black")
         st.configure("TRL.Horizontal.TProgressbar", troughcolor="#0E0E0E", background=GOOD)
 
-    def _box(self, parent, title, sub=""):
+    def _box(self, parent, title, sub="", wrap=520):
         box = tk.Frame(parent, bg=PANEL, padx=14, pady=10)
         box.pack(fill="x", pady=5)
         tk.Label(box, text=title, fg=FG, bg=PANEL, font=self.F(11, "bold")).grid(row=0, column=0, sticky="w")
         if sub:
-            tk.Label(box, text=sub, fg=DIM, bg=PANEL, font=self.F(9), wraplength=520, justify="left").grid(
+            tk.Label(box, text=sub, fg=DIM, bg=PANEL, font=self.F(9), wraplength=wrap, justify="left").grid(
                 row=1, column=0, columnspan=4, sticky="w")
         return box
 
@@ -482,6 +483,96 @@ class SetupWizard:
             except Exception as e:
                 self.root.after(0, lambda: self.mic_status.config(text=f"마이크를 열 수 없어요: {str(e)[:80]}", fg=BAD))
         threading.Thread(target=run, daemon=True).start()
+
+    # ---------------------------------------------------------------- 단어집
+    def _tab_words(self, f):
+        from glossary import BUILTIN_TERMS, recent_transcripts
+        c = self.cfg
+        top = tk.Frame(f, bg=BG)
+        top.pack(fill="x")
+        left = tk.Frame(top, bg=BG)
+        left.pack(side="left", fill="y")
+        right = tk.Frame(top, bg=BG)
+        right.pack(side="left", fill="both", expand=True, padx=(8, 0))
+
+        def textbox(parent, value, h=7, w=28):
+            t = tk.Text(parent, height=h, width=w, bg="#0E0E0E", fg=FG, insertbackground=FG, relief="flat",
+                        font=self.F(10), wrap="none")
+            t.insert("1.0", value)
+            return t
+
+        box = self._box(left, "내 단어", "음성인식이 미리 알고 듣게 할 말. 한 줄에 하나. "
+                                       "팀원 이름·별명, 코너 이름, 자주 쓰는 말 등.", wrap=300)
+        self.words_txt = textbox(box, "\n".join(c.get("glossary_terms") or []))
+        self.words_txt.grid(row=2, column=0, sticky="w", pady=(6, 0))
+
+        box = self._box(left, "고쳐 듣기", "자주 틀리게 들리는 말을 바로잡음. 한 줄에 하나, "
+                                         "'잘못 들린 말 = 맞는 말' 형식. 예) 카루 셀 = 카루셀", wrap=300)
+        fixes = c.get("glossary_fixes") or {}
+        self.fix_txt = textbox(box, "\n".join(f"{k} = {v}" for k, v in fixes.items()))
+        self.fix_txt.grid(row=2, column=0, sticky="w", pady=(6, 0))
+        self.fuzzy_var = tk.BooleanVar(value=bool(c.get("glossary_fuzzy", True)))
+        tk.Checkbutton(box, text="비슷하게 들린 말도 단어집 말로 맞추기 (추천)", variable=self.fuzzy_var, bg=PANEL, fg=FG,
+                       selectcolor="#0E0E0E", activebackground=PANEL, activeforeground=FG, highlightthickness=0,
+                       font=self.F(9)).grid(row=3, column=0, sticky="w", pady=(4, 0))
+
+        box = self._box(right, "최근에 알아들은 말", "음성인식이 실제로 알아들은 문장이에요. 틀린 게 있으면 고르고 "
+                                                   "'고쳐 듣기에 추가' → = 뒤에 맞는 말.", wrap=360)
+        self.heard = tk.Listbox(box, width=40, height=12, bg="#0E0E0E", fg=FG, font=self.F(9), relief="flat",
+                                highlightthickness=0, selectbackground=ORANGE, selectforeground="black",
+                                activestyle="none")
+        self.heard.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 4))
+        self._heard_rows = recent_transcripts(40)
+        for r in self._heard_rows:
+            self.heard.insert("end", f"{r['time']}  {r['text']}")
+        if not self._heard_rows:
+            self.heard.insert("end", "  (아직 없어요. F13으로 질문하면 여기에 쌓여요)")
+        self._btn(box, "고쳐 듣기에 추가", self._heard_to_fix, main=True).grid(row=3, column=0, sticky="w")
+
+        box = self._box(right, "기본 단어집", f"레이스 용어 {len(BUILTIN_TERMS)}개가 이미 들어 있어요 "
+                                            "(라디오 체크, 박스 박스, 언더컷, 백마커, 세이프티카, 블루 플래그 등).", wrap=360)
+        prev = ", ".join(BUILTIN_TERMS[:24]) + " ..."
+        tk.Label(box, text=prev, fg=DIM, bg=PANEL, font=self.F(8), wraplength=360, justify="left").grid(
+            row=2, column=0, sticky="w", pady=(4, 0))
+
+        row = tk.Frame(f, bg=BG)
+        row.pack(fill="x", pady=(6, 0))
+        tk.Label(row, text="시험해 보기", fg=FG, bg=BG, font=self.F(9, "bold")).pack(side="left")
+        self.try_entry = tk.Entry(row, width=30, font=self.F(10), bg="#0E0E0E", fg=FG, insertbackground=FG,
+                                  relief="flat")
+        self.try_entry.insert(0, "세이프티 가 나왔어?")
+        self.try_entry.pack(side="left", padx=6, ipady=2)
+        self._btn(row, "고쳐 보기", self._word_try).pack(side="left")
+        self.try_out = tk.Label(row, text="", fg=GOOD, bg=BG, font=self.F(10, "bold"))
+        self.try_out.pack(side="left", padx=8)
+
+    def _heard_to_fix(self):
+        sel = self.heard.curselection()
+        if not sel or sel[0] >= len(self._heard_rows):
+            return
+        text = self._heard_rows[sel[0]]["text"].split("  →  ")[0]
+        self.fix_txt.insert("end", ("\n" if self.fix_txt.get("1.0", "end").strip() else "") + f"{text} = ")
+        self.fix_txt.focus_set()
+        self.fix_txt.mark_set("insert", "end-1c")
+
+    def _word_settings(self):
+        if not hasattr(self, "words_txt"):
+            return {}
+        terms = [l.strip() for l in self.words_txt.get("1.0", "end").splitlines() if l.strip()]
+        fixes = {}
+        for l in self.fix_txt.get("1.0", "end").splitlines():
+            if "=" in l:
+                a, b = l.split("=", 1)
+                if a.strip() and b.strip():
+                    fixes[a.strip()] = b.strip()
+        return {"glossary_terms": terms, "glossary_fixes": fixes, "glossary_fuzzy": bool(self.fuzzy_var.get())}
+
+    def _word_try(self):
+        from glossary import Glossary
+        g = Glossary(dict(self.cfg, **self._word_settings()))
+        src = self.try_entry.get()
+        out = g.correct(src)
+        self.try_out.configure(text=("→ " + out) if out != src else "그대로 (고칠 것 없음)")
 
     # ---------------------------------------------------------------- 오버레이 색
     SAMPLE_CLASSES = [("GT3", "0xffda59"), ("GTP", "0x33ceff"), ("GT4", "0x53ff1a")]
@@ -950,6 +1041,7 @@ class SetupWizard:
         self.cfg.update(self._cover_settings())
         self.cfg.update(self._auto_settings())
         self.cfg.update(self._color_settings())
+        self.cfg.update(self._word_settings())
         self.path.write_text(json.dumps(self.cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         self.saved = True
         if self.on_saved:
