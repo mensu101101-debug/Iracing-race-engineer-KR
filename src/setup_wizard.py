@@ -95,7 +95,8 @@ class SetupWizard:
         self.nb.pack(fill="both", padx=16, pady=10)
         self.tabs = {}
         for key, title, build in (("ai", "  AI 키  ", self._tab_ai), ("hotkey", "  단축키  ", self._tab_hotkeys),
-                                  ("sound", "  소리  ", self._tab_sound), ("mic", "  마이크  ", self._tab_mic),
+                                  ("sound", "  소리  ", self._tab_sound), ("auto", "  자동 음성  ", self._tab_auto),
+                                  ("mic", "  마이크  ", self._tab_mic),
                                   ("cover", "  셋업 가림막  ", self._tab_cover)):
             f = tk.Frame(self.nb, bg=BG, padx=6, pady=8)
             self.nb.add(f, text=title)
@@ -375,6 +376,77 @@ class SetupWizard:
                 self.root.after(0, lambda: self.mic_status.config(text=f"마이크를 열 수 없어요: {str(e)[:80]}", fg=BAD))
         threading.Thread(target=run, daemon=True).start()
 
+    # ---------------------------------------------------------------- 자동 음성
+    AUTO_ITEMS = [
+        ("voice_auto_pit", "피트 알림", "두 랩 뒤 박스 / 이번 랩 박스 / 박스 박스 박스 (피트 입구 직전)", False),
+        ("voice_auto_low_fuel", "연료 부족 경고", "피트 계획 없이 연료가 1.5랩 아래로 떨어질 때", False),
+        ("voice_auto_save_feedback", "세이브 목표 확인", "세이브 중 랩이 끝날 때마다 '목표보다 더 썼어' / '연료 좋아'", False),
+        ("voice_auto_strategy_change", "전략 자동 변경 알림", "자동 추천 전략이 바뀔 때 '전략 변경: ...'", False),
+        ("voice_team_orders", "팀 지시 (팀 모드)", "운전 중에 팀원이 전략을 바꾸면 '팀 지시, 이름. ...로 간다'", False),
+        ("team_callouts", "교대 준비 알림 (팀 모드)", "내가 쉬는 중일 때 운전자의 피트 2랩 전·피트 랩", False),
+        ("voice_hold_on", "'잠깐, 확인해볼게'", "질문했는데 AI 답이 3초 넘게 걸릴 때 (질문이 들렸다는 신호)", True),
+    ]
+
+    def _tab_auto(self, f):
+        c = self.cfg
+        box = self._box(f, "자동으로 말하는 것", "기본은 전부 꺼져 있어서, 물어볼 때(F13 질문 · F14 브리핑 · 전략 단축키)만 "
+                                                 "대답해요. 듣고 싶은 것만 켜세요.")
+        self.auto_vars = {}
+        for i, (key, title, desc, default) in enumerate(self.AUTO_ITEMS):
+            var = tk.BooleanVar(value=bool(c.get(key, default)))
+            self.auto_vars[key] = var
+            tk.Checkbutton(box, text=title, variable=var, bg=PANEL, fg=FG, selectcolor="#0E0E0E",
+                           activebackground=PANEL, activeforeground=FG, highlightthickness=0,
+                           font=self.F(10, "bold")).grid(row=2 + i * 2, column=0, sticky="w", pady=(6 if i else 8, 0))
+            tk.Label(box, text=desc, fg=DIM, bg=PANEL, font=self.F(8)).grid(row=3 + i * 2, column=0, columnspan=4,
+                                                                            sticky="w", padx=(26, 0))
+
+        box = self._box(f, "정기 브리핑", "운전 중에 정해 둔 시간마다 자동으로 브리핑 (F14와 같은 내용: 연료·전략·앞뒤 간격). "
+                                         "0이면 꺼짐.")
+        row = tk.Frame(box, bg=PANEL)
+        row.grid(row=2, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        self.brief_lbl = tk.Label(row, text="", fg=ORANGE, bg=PANEL, font=self.F(10, "bold"), width=16, anchor="w")
+        self.brief_scale = tk.Scale(row, from_=0, to=600, resolution=15, orient="horizontal", length=300,
+                                    showvalue=False, bg=PANEL, fg=FG, troughcolor="#0E0E0E", highlightthickness=0,
+                                    command=lambda _v: self._brief_label())
+        self.brief_scale.set(int(c.get("voice_auto_briefing_s", 0) or 0))
+        self.brief_scale.pack(side="left")
+        self.brief_lbl.pack(side="left", padx=10)
+        self._brief_label()
+        row2 = tk.Frame(box, bg=PANEL)
+        row2.grid(row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        for sec, text in ((0, "끄기"), (60, "1분"), (120, "2분"), (300, "5분"), (600, "10분")):
+            self._btn(row2, text, lambda s=sec: (self.brief_scale.set(s), self._brief_label())).pack(side="left",
+                                                                                               padx=(0, 6))
+
+        row3 = tk.Frame(f, bg=BG)
+        row3.pack(fill="x", pady=4)
+        self._btn(row3, "전부 끄기 (질문할 때만 대답)", self._auto_all_off).pack(side="left")
+
+    def _brief_label(self):
+        v = int(self.brief_scale.get())
+        if v == 0:
+            t = "꺼짐"
+        elif v < 60:
+            t = f"{v}초마다"
+        else:
+            m, s = divmod(v, 60)
+            t = f"{m}분 {s}초마다" if s else f"{m}분마다"
+        self.brief_lbl.configure(text=t)
+
+    def _auto_all_off(self):
+        for key, var in self.auto_vars.items():
+            var.set(False)
+        self.brief_scale.set(0)
+        self._brief_label()
+
+    def _auto_settings(self):
+        if not hasattr(self, "auto_vars"):
+            return {}
+        out = {k: bool(v.get()) for k, v in self.auto_vars.items()}
+        out["voice_auto_briefing_s"] = int(self.brief_scale.get())
+        return out
+
     # ---------------------------------------------------------------- 셋업 가림막
     def _tab_cover(self, f):
         from cover import DEFAULTS, cfg_get
@@ -584,6 +656,7 @@ class SetupWizard:
         self.cfg["audio_input_device"] = self.in_var.get()
         self.cfg["whisper_model"] = "medium" if self.whisper_var.get().startswith("medium") else "small"
         self.cfg.update(self._cover_settings())
+        self.cfg.update(self._auto_settings())
         self.path.write_text(json.dumps(self.cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         self.saved = True
         if self.on_saved:

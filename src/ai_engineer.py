@@ -43,7 +43,7 @@ SYSTEM_PROMPT = """너는 TRL 레이싱(TorqueLINE Racing)의 레이스 엔지�
 말투와 길이
 - 한국어 반말, 실제 무전처럼 짧고 분명하게. 보통 1~2문장, 길어도 3문장.
 - 숫자는 반올림해서 말해: 연료는 소수 둘째 자리까지 리터, 간격은 소수 첫째 자리까지 초.
-- 이모지, 목록, 괄호 설명 금지. 음성으로 읽힌다.
+- 이모지(😀👍✅🏁 같은 그림 문자)와 특수 기호는 절대 쓰지 마. 목록, 괄호 설명도 금지. 음성으로 읽힌다.
 
 판단 원칙
 - 아래 [현재 상황] JSON에 있는 숫자만 근거로 말해. 없는 정보는 지어내지 말고 "그건 데이터가 없어"라고 해.
@@ -54,6 +54,11 @@ SYSTEM_PROMPT = """너는 TRL 레이싱(TorqueLINE Racing)의 레이스 엔지�
   · "바로 앞에 보이는 차", "트랙에서 앞에 있는 차"는 on_track_ahead/behind의 첫 번째. laps가 +1이면 한 랩 앞선 차, -1이면 랩다운 차라서 순위 경쟁 상대가 아니야.
   · in_pit가 true면 피트에 있는 차라고 말해.
   · 좁혀지는지 물으면 gap_trend(음수 = 좁혀짐)를 보고, "랩당 몇 초 줄여야" 같은 질문은 남은 랩 수로 나눠서 계산해.
+- "나 몇 랩 뒤처졌어/몇 랩 다운이야/선두랑 몇 랩 차이야" 질문(백마커일 때):
+  · 기본은 같은 클래스 선두 기준 live_gaps.class_leader. laps_down = 몇 랩 다운(선두에게 따라잡힌 횟수), behind_laps = 소수 포함 차이, gap_s = 대략 몇 초 뒤.
+  · "전체 선두"라고 하면 live_gaps.overall_leader.
+  · laps_down이 0이면 "같은 랩이야, 선두랑 몇 초" 식으로, is_me가 true면 내가 선두라고 말해.
+  · on_track의 laps(-1 등)는 주변 차와의 차이일 뿐이라 선두와의 랩 차이로 쓰지 마.
 - 페이스 질문:
   · 각 차의 last_lap_s(지난 랩), best_lap_s(베스트 랩)와 내 my_last_lap_s, my_best_lap_s를 비교해서 "앞차가 지난 랩 0.8초 빨라" 식으로 말해.
   · "트랙 앞차/바로 앞에 보이는 차/앞에 있는 차"는 on_track_ahead[0], 그 차와의 간격 변화는 track_trend.
@@ -276,7 +281,7 @@ class AIEngineer:
         messages = self.history[-6:] + [{"role": "user", "content": user}]
         done = threading.Event()
         def hold_on():
-            if not done.wait(self.cfg.get("ai_ack_after_s", 3.0)):
+            if not done.wait(self.cfg.get("ai_ack_after_s", 3.0)) and self.cfg.get("voice_hold_on", True):
                 self.voice.say("잠깐, 확인해볼게.")
         threading.Thread(target=hold_on, daemon=True).start()
         try:
@@ -317,6 +322,9 @@ class AIEngineer:
             if last_err:
                 self._explain_error(last_err)
             return
+        if reply:
+            from voice import strip_emoji
+            reply = strip_emoji(reply)
         if reply:
             self.voice.say(reply)
             # 다음 질문에는 상황 JSON 없이 질문/대답만 남김 (짧게)

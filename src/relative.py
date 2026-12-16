@@ -70,4 +70,27 @@ def live_gaps(s, meta, n_track=3):
                 total = near + laps * lap_time                    # +면 그 차가 앞
                 key = "ahead_in_class" if c["class_pos"] == my_pos - 1 else "behind_in_class"
                 out[key] = dict(info(i, near, laps), gap_s=round(abs(total), 1))
+
+    # 선두와의 차이 (백마커일 때 "나 몇 랩 뒤처졌어?")
+    def leader_info(i):
+        if i is None or i == me:
+            return {"name": None, "is_me": True, "laps_down": 0, "behind_laps": 0.0, "gap_s": 0.0}
+        prog_diff = (cars[i]["lap"] + cars[i]["pct"]) - (cars[me]["lap"] + cars[me]["pct"])
+        near, laps = _pair(cars, me, i, lap_time)
+        total = near + laps * lap_time                           # 선두가 몇 초 앞인지 (대략)
+        d = drivers.get(i, {})
+        return {"name": d.get("name"), "car_number": d.get("car_number"), "is_me": False,
+                "laps_down": max(0, int(prog_diff // 1)),          # 선두에게 몇 번 따라잡혔나 = 몇 랩 다운
+                "behind_laps": round(max(prog_diff, 0.0), 2),     # 소수 포함 (예: 1.4랩 뒤)
+                "gap_s": round(max(total, 0.0), 1)}
+
+    def progress(i):
+        return cars[i]["lap"] + cars[i]["pct"]
+    race_cars = [i for i in cars if not drivers.get(i, {}).get("hidden") and cars[i]["lap"] is not None]
+    if race_cars:
+        class_cars = [i for i in race_cars if drivers.get(i, {}).get("class_id") == my_cls]
+        p1 = [i for i in class_cars if cars[i]["class_pos"] == 1]
+        cls_leader = p1[0] if p1 else (max(class_cars, key=progress) if class_cars else None)
+        out["class_leader"] = leader_info(cls_leader)
+        out["overall_leader"] = leader_info(max(race_cars, key=progress))
     return out

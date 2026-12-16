@@ -143,7 +143,8 @@ class Engine:
             elif now - self._switch_since >= self.cfg.get("strategy_switch_delay_s", 8):
                 self.auto_key = best["key"]
                 self._switch_since = None
-                if self.fuel.averages()["valid_count"] >= 3:     # 데이터가 적은 초반엔 조용히
+                if (self.fuel.averages()["valid_count"] >= 3      # 데이터가 적은 초반엔 조용히
+                        and self.cfg.get("voice_auto_strategy_change", False)):
                     self.voice.say(f"전략 변경: {best['name']}.")
                 self._called = {c for c in self._called if c[0] not in ("pit2", "pit0", "pitlast")}
         else:
@@ -160,6 +161,8 @@ class Engine:
         self.voice.say(text, urgent)
 
     def _callouts(self, s, res, finished):
+        """자동으로 말하는 알림. 설정 창 '자동 음성' 탭에서 켠 것만 말함 (기본은 전부 꺼짐)."""
+        self._auto_briefing()
         lap, pct = s["lap"], s["lap_dist_pct"]
         if not res.get("ok"):
             return
@@ -167,7 +170,7 @@ class Engine:
         pit = plan["next_pit_lap"]
 
         # 피트 알림 3단계
-        if pit is not None:
+        if pit is not None and self.cfg.get("voice_auto_pit", False):
             if lap == pit - 2 and pct < 0.5:
                 self._once(("pit2", pit), f"두 랩 뒤에 박스. {pit}랩 끝에 들어와.")
             if lap == pit and pct < 0.5:
@@ -178,11 +181,13 @@ class Engine:
         # 연료 부족 경고 (피트 계획이 없는데 연료가 모자랄 때)
         laps_on_fuel = res.get("laps_on_fuel") or 99
         short = laps_on_fuel + 0.05 < res["remain_laps"]
-        if short and laps_on_fuel < 1.5 and (pit is None or pit > lap):
+        if (short and laps_on_fuel < 1.5 and (pit is None or pit > lap)
+                and self.cfg.get("voice_auto_low_fuel", False)):
             self._once(("lowfuel", lap), "연료 위험해. 한 랩 반 남았어.", urgent=True)
 
         # 랩 끝날 때: 세이브 목표 확인
-        if finished and finished["valid"] and plan["saving_per_lap"] > 0:
+        if (finished and finished["valid"] and plan["saving_per_lap"] > 0
+                and self.cfg.get("voice_auto_save_feedback", False)):
             used, target = finished["fuel_used"], plan["target_per_lap"]
             if used > target + 0.03:
                 self.voice.say(f"목표보다 {used - target:.2f}리터 더 썼어. 리프트 조금 더.")
@@ -191,6 +196,19 @@ class Engine:
                 self._fuel_ok_counter += 1
                 if self._fuel_ok_counter % 3 == 1:
                     self.voice.say(f"연료 좋아. 지난 랩 {used:.2f}리터, 목표 {target:.2f}.")
+
+    def _auto_briefing(self):
+        """정기 브리핑: 설정한 초마다 브리핑 (0이면 끔)."""
+        every = float(self.cfg.get("voice_auto_briefing_s", 0) or 0)
+        if every <= 0:
+            self._next_briefing = None
+            return
+        now = time.time()
+        if getattr(self, "_next_briefing", None) is None:
+            self._next_briefing = now + every
+        elif now >= self._next_briefing:
+            self._next_briefing = now + every
+            self.briefing()
 
     # ------------------------------------------------------------ 조작
     def set_strategy(self, key, announce=True):
@@ -449,6 +467,10 @@ class Engine:
                 return
             if "strategy" in msg:
                 key = msg["strategy"]
+                if not self.cfg.get("voice_team_orders", False):
+                    self.set_strategy(key, announce=False)
+                    print(f"[팀] {msg.get('frm_name')} 지시로 전략 변경: {key or '자동'} (음성 알림 꺼짐)")
+                    return
                 ok = self.set_strategy(key, announce=False)
                 who = msg.get("frm_name") or "팀원"
                 if not ok:
@@ -494,7 +516,7 @@ class Engine:
 
     def _team_callouts(self):
         """내가 안 달리는 중: 팀 운전자의 피트가 다가오면 알려 줌 (교대 준비)."""
-        if not self.cfg.get("team_callouts", True):
+        if not self.cfg.get("team_callouts", False):
             return
         v = self.view()
         if v["source"] != "team" or not (v["result"] or {}).get("ok"):

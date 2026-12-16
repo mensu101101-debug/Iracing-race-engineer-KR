@@ -6,6 +6,7 @@
 
 import asyncio
 import queue
+import re
 import threading
 import time
 
@@ -161,6 +162,25 @@ class SapiTTS:
         self.engine.runAndWait()
 
 
+# ---------------------------------------------------------------- 이모지 제거
+_EMOJI = re.compile(
+    "["
+    "\U0001F000-\U0001FAFF"   # 얼굴·손·사물·국기 등 대부분의 이모지
+    "\u2600-\u27BF"           # ☀ ✅ ✈ ❤ 같은 기호
+    "\u2B00-\u2BFF"           # ⬆ ⭐ 등
+    "\u2300-\u23FF"           # ⌚ ⏱ 등
+    "\uFE00-\uFE0F"           # 이모지 모양 선택자
+    "\u200D\u20E3"            # 이모지 이어 붙이기·키캡
+    "\U000E0020-\U000E007F"   # 태그 문자
+    "]+")
+
+
+def strip_emoji(text):
+    """AI 답변 등에서 이모지를 지움 (한글·숫자·문장부호는 그대로)."""
+    out = _EMOJI.sub("", text or "")
+    return re.sub(r"[ \t]{2,}", " ", out).strip()
+
+
 # ---------------------------------------------------------------- Voice
 class Voice:
     def __init__(self, cfg=None, enabled=True, on_say=None, rate=None, volume=None):
@@ -174,6 +194,9 @@ class Voice:
             threading.Thread(target=self._worker, daemon=True).start()
 
     def say(self, text, urgent=False):
+        text = strip_emoji(text)
+        if not text:
+            return
         if self.on_say:
             self.on_say(text)
         if self.muted and not urgent:

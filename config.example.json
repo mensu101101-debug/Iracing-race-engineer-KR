@@ -75,5 +75,12 @@
   "team_room": "TRL",
   "team_port": 8791,
   "team_discovery_port": 8792,
-  "team_callouts": true
+  "team_callouts": false,
+  "voice_auto_pit": false,
+  "voice_auto_low_fuel": false,
+  "voice_auto_save_feedback": false,
+  "voice_auto_strategy_change": false,
+  "voice_team_orders": false,
+  "voice_hold_on": true,
+  "voice_auto_briefing_s": 0
 }
