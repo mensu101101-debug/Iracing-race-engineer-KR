@@ -8,3 +8,4 @@ anthropic
 edge-tts
 openai
 pillow
+pygame-ce

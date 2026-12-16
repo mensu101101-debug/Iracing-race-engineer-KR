@@ -28,6 +28,18 @@ def load_config():
     return cfg
 
 
+def build_actions(engine, ai, voice):
+    """단축키·휠 버튼이 부를 동작들."""
+    return {
+        "ask": ai.on_ask_button if ai else (lambda: voice.say("AI가 꺼져 있어.")),
+        "briefing": engine.briefing,
+        "strategy_push": lambda: engine.set_strategy("push"),
+        "strategy_save": lambda: engine.set_strategy("save"),
+        "mute": lambda: print("[음성] 음소거" if voice.toggle_mute() else "[음성] 켬"),
+        "cover_toggle": engine.toggle_cover,
+    }
+
+
 def setup_hotkeys(cfg, engine, ai, voice):
     """단축키 등록. 설정 창에서 바꾸면 다시 불려서 예전 키는 지우고 새로 등록."""
     try:
@@ -42,14 +54,7 @@ def setup_hotkeys(cfg, engine, ai, voice):
     defaults = {"ask": "f13", "briefing": "f14", "strategy_push": "f15", "strategy_save": "f16",
                 "mute": "f17", "cover_toggle": "f18"}
     hk = dict(defaults, **(cfg.get("hotkeys") or {}))      # 예전 config에 없는 키는 기본값으로
-    actions = {
-        "ask": ai.on_ask_button if ai else (lambda: voice.say("AI가 꺼져 있어.")),
-        "briefing": engine.briefing,
-        "strategy_push": lambda: engine.set_strategy("push"),
-        "strategy_save": lambda: engine.set_strategy("save"),
-        "mute": lambda: print("[음성] 음소거" if voice.toggle_mute() else "[음성] 켬"),
-        "cover_toggle": engine.toggle_cover,
-    }
+    actions = build_actions(engine, ai, voice)
     for name, fn in actions.items():
         key = hk.get(name)
         if key:
@@ -155,6 +160,17 @@ def main():
 
     setup_hotkeys(cfg, engine, ai, voice)
 
+    # 휠·버튼박스 버튼 (설정 창 → 단축키 → 휠 버튼 지정)
+    wheel = None
+    try:
+        from wheel import WheelInput, describe
+        wheel = WheelInput(cfg, build_actions(engine, ai, voice))
+        for act, b in (cfg.get("wheel_buttons") or {}).items():
+            if b:
+                print(f"[휠] {act} = {describe(b)}")
+    except Exception as e:
+        print(f"[휠] 휠 버튼 기능을 켤 수 없음: {e}")
+
     if args.type and ai:
         def console():
             print("질문을 입력하고 엔터 (예: 전략 뭐 할까? / 어디서 아껴? / 앞차랑 몇 초야?)")
@@ -195,7 +211,7 @@ def main():
             engine.cover_force = True
             ov.root.after(seconds * 1000, lambda: setattr(engine, "cover_force", None))
         SetupWizard(master=ov.root, tab=tab, voice=voice, on_saved=apply_settings,
-                    on_cover_test=cover_test if cover_server else None)
+                    on_cover_test=cover_test if cover_server else None, wheel=wheel)
 
     def check_update(manual=False):
         import updater

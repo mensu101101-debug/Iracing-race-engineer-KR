@@ -71,11 +71,13 @@ def _pct(text, default):
 
 
 class SetupWizard:
-    def __init__(self, master=None, first_run=False, tab=None, voice=None, on_saved=None, on_cover_test=None):
+    def __init__(self, master=None, first_run=False, tab=None, voice=None, on_saved=None, on_cover_test=None,
+                 wheel=None):
         self.path = ensure_config()
         self.cfg = json.loads(self.path.read_text(encoding="utf-8-sig"))
         self.voice, self.on_saved, self.first_run = voice, on_saved, first_run
         self.on_cover_test = on_cover_test
+        self.wheel = wheel                 # 실행 중인 프로그램의 휠 입력 (없으면 설정 창에서 따로 켬)
         self.saved = False
         self.root = tk.Toplevel(master) if master else tk.Tk()
         r = self.root
@@ -219,21 +221,107 @@ class SetupWizard:
                  fg=FG, bg=BG, font=self.F(10), justify="left").pack(anchor="w", pady=(0, 6))
         hk = self.cfg.get("hotkeys", {})
         self.hk_vars = {}
+        self.wheel_binds = {k: v for k, v in (self.cfg.get("wheel_buttons") or {}).items() if v}
+        self.wheel_lbls = {}
         box = tk.Frame(f, bg=PANEL, padx=14, pady=10)
         box.pack(fill="x")
-        for r, (key, title, sub) in enumerate(HOTKEYS):
-            tk.Label(box, text=title, fg=FG, bg=PANEL, font=self.F(10, "bold"), width=14, anchor="w").grid(
-                row=r, column=0, sticky="w", pady=4)
+        tk.Label(box, text="키보드 / Stream Deck", fg=DIM, bg=PANEL, font=self.F(8)).grid(row=0, column=1, sticky="w",
+                                                                                     padx=6)
+        tk.Label(box, text="휠 · 버튼박스 버튼", fg=DIM, bg=PANEL, font=self.F(8)).grid(row=0, column=3, sticky="w",
+                                                                                padx=6)
+        for i, (key, title, sub) in enumerate(HOTKEYS):
+            r = i * 2 + 1
+            tk.Label(box, text=title, fg=FG, bg=PANEL, font=self.F(10, "bold"), width=12, anchor="w").grid(
+                row=r, column=0, sticky="w", pady=(6, 0))
             cur = hk.get(key, {"cover_toggle": "f18"}.get(key, ""))
             values = FKEYS + ([cur] if cur and cur not in FKEYS else [])
-            cb, var = self._combo(box, values, cur, width=16)
+            cb, var = self._combo(box, values, cur, width=10)
             cb.configure(state="normal")          # 직접 입력도 가능 (예: ctrl+alt+1)
-            cb.grid(row=r, column=1, padx=6)
+            cb.grid(row=r, column=1, padx=6, pady=(6, 0), sticky="w")
             self.hk_vars[key] = var
-            self._btn(box, "키 눌러서 지정", lambda v=var: self._capture(v)).grid(row=r, column=2, padx=4)
-            tk.Label(box, text=sub, fg=DIM, bg=PANEL, font=self.F(9)).grid(row=r, column=3, sticky="w", padx=6)
+            self._btn(box, "키 눌러서", lambda v=var: self._capture(v)).grid(row=r, column=2, padx=2, pady=(6, 0))
+            lbl = tk.Label(box, text="", fg=FG, bg="#0E0E0E", font=self.F(9), width=24, anchor="w", padx=4)
+            lbl.grid(row=r, column=3, padx=(10, 4), pady=(6, 0), sticky="w")
+            self.wheel_lbls[key] = lbl
+            self._btn(box, "휠 버튼 지정", lambda k=key: self._wheel_capture(k)).grid(row=r, column=4, padx=2,
+                                                                                    pady=(6, 0))
+            self._btn(box, "지우기", lambda k=key: self._wheel_clear(k)).grid(row=r, column=5, padx=2, pady=(6, 0))
+            tk.Label(box, text=sub, fg=DIM, bg=PANEL, font=self.F(8)).grid(row=r + 1, column=0, columnspan=6,
+                                                                           sticky="w")
+        self._wheel_refresh()
         self.hk_status = tk.Label(f, text="", fg=DIM, bg=BG, font=self.F(9))
         self.hk_status.pack(anchor="w", pady=(6, 0))
+        tk.Label(f, text="휠 버튼: '휠 버튼 지정'을 누르고 7초 안에 휠·버튼박스의 버튼이나 십자키를 누르세요.\n"
+                         "iRacing에서 이미 쓰는 버튼을 고르면 두 동작이 같이 일어나요. 안 쓰는 버튼을 고르세요.",
+                 fg=DIM, bg=BG, font=self.F(9), justify="left").pack(anchor="w", pady=(4, 0))
+        self.wheel_dev_lbl = tk.Label(f, text="", fg=DIM, bg=BG, font=self.F(9), justify="left")
+        self.wheel_dev_lbl.pack(anchor="w", pady=(2, 0))
+        self.root.after(800, self._wheel_devices)
+
+    # ------------------------------------------------ 휠 버튼
+    def _get_wheel(self):
+        if self.wheel is None:
+            try:
+                from wheel import WheelInput
+                self.wheel = WheelInput(self.cfg, {})          # 설정만 열었을 때: 지정용으로만 켬
+            except Exception as e:
+                self.hk_status.config(text=f"휠 버튼 기능을 켤 수 없어요: {e}", fg=BAD)
+                return None
+        if not self.wheel.ok:
+            self.hk_status.config(text=f"휠 버튼 기능을 켤 수 없어요: {self.wheel.error}", fg=BAD)
+            return None
+        return self.wheel
+
+    def _wheel_devices(self):
+        w = self._get_wheel()
+        if not w or not hasattr(self, "wheel_dev_lbl"):
+            return
+        if w.devices:
+            txt = "연결된 컨트롤러: " + ", ".join(f"{d['name']} (버튼 {d['buttons']}개)" for d in w.devices)
+            self.wheel_dev_lbl.config(text=txt, fg=GOOD)
+        else:
+            self.wheel_dev_lbl.config(text="연결된 휠·컨트롤러가 없어요. 꽂고 나서 잠깐 기다리면 자동으로 잡혀요.", fg=DIM)
+        try:
+            self.root.after(3000, self._wheel_devices)
+        except Exception:
+            pass
+
+    def _wheel_refresh(self):
+        from wheel import describe
+        for key, lbl in self.wheel_lbls.items():
+            b = self.wheel_binds.get(key)
+            lbl.config(text=describe(b) if b else "없음", fg=FG if b else DIM)
+
+    def _wheel_capture(self, key):
+        w = self._get_wheel()
+        if not w:
+            return
+        title = dict((k, t) for k, t, _s in HOTKEYS)[key]
+        self.hk_status.config(text=f"'{title}'에 쓸 휠 버튼이나 십자키를 누르세요... (7초)", fg=ORANGE)
+        self.wheel_lbls[key].config(text="버튼을 누르세요...", fg=ORANGE)
+
+        def done(binding):
+            def ui():
+                from wheel import describe, same
+                if binding is None:
+                    self.hk_status.config(text="버튼 입력이 없었어요. 다시 해보세요.", fg=BAD)
+                else:
+                    # 같은 버튼이 다른 기능에 있으면 거기서 빼고 여기에 지정
+                    moved = [k for k, b in self.wheel_binds.items() if k != key and same(b, binding)]
+                    for k in moved:
+                        del self.wheel_binds[k]
+                    self.wheel_binds[key] = binding
+                    msg = f"'{title}' = {describe(binding)}"
+                    if moved:
+                        msg += "  (다른 기능에 있던 같은 버튼은 지웠어요)"
+                    self.hk_status.config(text=msg, fg=GOOD)
+                self._wheel_refresh()
+            self.root.after(0, ui)
+        w.capture(done, timeout=7)
+
+    def _wheel_clear(self, key):
+        self.wheel_binds.pop(key, None)
+        self._wheel_refresh()
 
     def _capture(self, var):
         """버튼을 누른 뒤 Stream Deck 버튼이나 키보드 키를 누르면 그 키로 지정."""
@@ -652,6 +740,8 @@ class SetupWizard:
             used[v] = key
             hk[key] = v
         self.cfg["hotkeys"] = hk
+        if hasattr(self, "wheel_binds"):
+            self.cfg["wheel_buttons"] = dict(self.wheel_binds)
         self.cfg.update(self._sound_settings())
         self.cfg["audio_input_device"] = self.in_var.get()
         self.cfg["whisper_model"] = "medium" if self.whisper_var.get().startswith("medium") else "small"
