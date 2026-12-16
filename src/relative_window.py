@@ -41,7 +41,9 @@ class RelativeWindow:
         self.engine = engine
         self.cfg = cfg
         self.T = T = Themed(cfg)
-        sc = cfg.get("overlay_scale", 1.0)
+        from scaling import ScaledFonts, load_layout, proportional_grip
+        F = ScaledFonts(load_layout("relative").get("scale", cfg.get("overlay_scale", 1.0)))
+        self.F = F
         self.win = win = tk.Toplevel(master)
         win.overrideredirect(True)
         win.attributes("-topmost", True)
@@ -56,20 +58,18 @@ class RelativeWindow:
         win.geometry(f"+{x}+{y}")
         self.menu = menu
 
-        font = "Malgun Gothic"
-        F = lambda size, w="normal": (font, int(size * sc), w)
-        frame = T.reg(tk.Frame(win, padx=int(8 * sc), pady=int(6 * sc), highlightthickness=2),
-                      bg="bg", highlightbackground="accent")
+        frame = F.pad(T.reg(tk.Frame(win, highlightthickness=2), bg="bg", highlightbackground="accent"),
+                      padx=6, pady=3)
         frame.pack()
         head = T.reg(tk.Frame(frame), bg="bg")
         head.grid(row=0, column=0, columnspan=6, sticky="we")
-        T.reg(tk.Label(head, text="RELATIVE", font=F(10, "bold")), fg="accent", bg="bg").pack(side="left")
-        self.status = T.reg(tk.Label(head, text="", font=F(9)), fg="label", bg="bg")
+        T.reg(tk.Label(head, text="RELATIVE", font=F(9, "bold"), pady=0), fg="accent", bg="bg").pack(side="left")
+        self.status = T.reg(tk.Label(head, text="", font=F(8), pady=0), fg="label", bg="bg")
         self.status.pack(side="right")
 
         from credits import SHORT
-        T.reg(tk.Label(frame, text=SHORT, fg="#5A5A5A", font=F(7), anchor="e"), bg="bg").grid(
-            row=ROWS + 1, column=0, columnspan=6, sticky="e", pady=(int(3 * sc), 0))
+        T.reg(tk.Label(frame, text=SHORT, fg="#5A5A5A", font=F(6), anchor="w", pady=0), bg="bg").grid(
+            row=ROWS + 1, column=0, columnspan=6, sticky="w")
         self.rows = []
         for r in range(ROWS):
             cells = {
@@ -81,7 +81,8 @@ class RelativeWindow:
                 "gap": T.reg(tk.Label(frame, text="", font=F(11, "bold"), width=6, anchor="e"), fg="text", bg="bg"),
             }
             for c, key in enumerate(["bar", "pos", "num", "name", "ir", "gap"]):
-                cells[key].grid(row=r + 1, column=c, sticky="we", padx=(0, int(4 * sc)), pady=1)
+                cells[key].configure(pady=0)
+                cells[key].grid(row=r + 1, column=c, sticky="we", padx=(0, 3), pady=0)
             self.rows.append(cells)
 
         widgets = [win, frame, head] + list(frame.children.values()) + list(head.children.values())
@@ -91,6 +92,8 @@ class RelativeWindow:
             w.bind("<ButtonRelease-1>", self._save_pos)
             w.bind("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root))
         self._drag = (0, 0)
+        self.grip = proportional_grip(win, frame, F, "relative", T.c("bg"), T.c("label"))
+        T.reg(self.grip, bg="bg", fg="label")
         self.visible = cfg.get("relative_enabled", True)
         if not self.visible:
             win.withdraw()

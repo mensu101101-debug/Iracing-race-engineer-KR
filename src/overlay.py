@@ -29,7 +29,9 @@ class Overlay:
         self.engine, self.voice, self.cfg, self.on_quit = engine, voice, cfg, on_quit
         self.last_said = ""
         voice.on_say = self._said
-        sc = cfg.get("overlay_scale", 1.0)
+        from scaling import ScaledFonts, load_layout, proportional_grip
+        layout = load_layout("fuel")
+        self.F = F = ScaledFonts(layout.get("scale", cfg.get("overlay_scale", 1.0)))
         from theme import Themed
         self.T = T = Themed(cfg)          # 색은 설정 창 '오버레이 색'에서 바꿈
         self.root = root = tk.Tk()
@@ -46,48 +48,42 @@ class Overlay:
             pass
         root.geometry(f"+{x}+{y}")
 
-        font = "Malgun Gothic"
-        F = lambda size, w="normal": (font, int(size * sc), w)
-        pad = int(10 * sc)
-        frame = T.reg(tk.Frame(root, padx=pad, pady=int(8 * sc), highlightthickness=2),
-                      bg="bg", highlightbackground="accent")
+        # 작게: 여백 최소, 항목 이름은 짧게, 숫자만 굵게
+        frame = F.pad(T.reg(tk.Frame(root, highlightthickness=2), bg="bg", highlightbackground="accent"),
+                      padx=6, pady=3)
         frame.pack()
-
         head = T.reg(tk.Frame(frame), bg="bg")
         head.grid(row=0, column=0, columnspan=2, sticky="we")
-        T.reg(tk.Label(head, text="RACE ENGINEER", font=F(10, "bold")), fg="accent", bg="bg").pack(side="left")
-        self.status = T.reg(tk.Label(head, text="연결 대기", font=F(9)), fg="label", bg="bg")
-        self.status.pack(side="right")
+        T.reg(tk.Label(head, text="ENGINEER", font=F(9, "bold"), padx=0, pady=0), fg="accent", bg="bg").pack(side="left")
+        self.status = T.reg(tk.Label(head, text="연결 대기", font=F(8), padx=0, pady=0), fg="label", bg="bg")
+        self.status.pack(side="right", padx=(8, 0))
 
-        def row(r, title):
-            T.reg(tk.Label(frame, text=title, font=F(9), anchor="w"), fg="label", bg="bg").grid(
-                row=r, column=0, sticky="w", padx=(0, pad))
-            v = T.reg(tk.Label(frame, text="—", font=F(11, "bold"), anchor="w", justify="left"), fg="text", bg="bg")
+        def row(r, title, size=10):
+            F.pad(T.reg(tk.Label(frame, text=title, font=F(8), anchor="w", padx=0, pady=0), fg="label", bg="bg"),
+                  padx=0).grid(row=r, column=0, sticky="w", padx=(0, 8))
+            v = T.reg(tk.Label(frame, text="—", font=F(size, "bold"), anchor="w", justify="left", padx=0, pady=0),
+                      fg="text", bg="bg")
             v.grid(row=r, column=1, sticky="w")
             return v
 
-        self.v_fuel = row(1, "남은 연료")
-        self.v_avg = row(2, "소모 (평균·5랩·퀄리)")
-        self.v_avg.configure(font=F(10))
+        self.v_fuel = row(1, "연료", 11)
+        self.v_avg = row(2, "소모 평균·5랩·퀄", 9)
         self.v_strat = row(3, "전략")
-        self.v_target = row(4, "목표 / 지난 랩")
-        self.v_pit = row(5, "다음 피트")
-        self.v_stint = row(6, "스틴트")
-        self.v_stint.configure(font=F(10))
-        self.v_save = row(7, "아낄 곳")
-        self.v_save.configure(font=F(9), wraplength=int(260 * sc))
-        self.v_said = T.reg(tk.Label(frame, text="", font=F(9), anchor="w", justify="left",
-                                     wraplength=int(360 * sc)), fg="accent", bg="bg")
-        self.v_said.grid(row=8, column=0, columnspan=2, sticky="w", pady=(int(6 * sc), 0))
+        self.v_target = row(4, "목표 / 지난")
+        self.v_pit = row(5, "피트")
+        self.v_stint = row(6, "스틴트", 9)
+        self.v_save = row(7, "아낄 곳", 9)
         from credits import SHORT
-        T.reg(tk.Label(frame, text=SHORT, fg="#5A5A5A", font=F(7), anchor="e"), bg="bg").grid(
-            row=9, column=0, columnspan=2, sticky="e", pady=(int(4 * sc), 0))
+        T.reg(tk.Label(frame, text=SHORT, fg="#5A5A5A", font=F(6), anchor="w", padx=0, pady=0), bg="bg").grid(
+            row=8, column=0, columnspan=2, sticky="w")
 
         for w in [root, frame, head] + list(frame.children.values()) + list(head.children.values()):
             w.bind("<ButtonPress-1>", self._start_move)
             w.bind("<B1-Motion>", self._move)
             w.bind("<ButtonRelease-1>", self._save_pos)
             w.bind("<Button-3>", self._menu)
+        self.grip = proportional_grip(root, frame, F, "fuel", T.c("bg"), T.c("label"))
+        T.reg(self.grip, bg="bg", fg="label")
 
         self.menu = tk.Menu(root, tearoff=0)
         self.menu.add_command(label="전략: 자동 추천", command=lambda: engine.set_strategy(None))
@@ -96,6 +92,7 @@ class Overlay:
         self.menu.add_separator()
         self.menu.add_command(label="팀 (방 만들기 · 참가)", command=lambda: self.on_team and self.on_team())
         self.menu.add_command(label="Relative 창 보이기/숨기기", command=lambda: self.relative.toggle())
+        self.menu.add_command(label="AI 무전 창 보이기/숨기기", command=lambda: self.radio.toggle())
         self.menu.add_command(label="음성 끄기/켜기", command=voice.toggle_mute)
         self.menu.add_command(label="셋업 가림막 켜기/끄기 (OBS)",
                               command=lambda: self.on_toggle_cover and self.on_toggle_cover())
@@ -111,6 +108,8 @@ class Overlay:
         self._drag = (0, 0)
         from relative_window import RelativeWindow
         self.relative = RelativeWindow(root, engine, cfg, self.menu)
+        from radio_window import RadioWindow
+        self.radio = RadioWindow(root, cfg, self.menu)
         root.after(250, self.refresh)
 
     # --------------------------------------------------------- 창 조작
@@ -132,6 +131,9 @@ class Overlay:
 
     def _said(self, text):
         self.last_said = text
+        r = getattr(self, "radio", None)
+        if r:
+            self.root.after(0, lambda: r.show(text))
 
     def quit(self):
         self.root.destroy()
@@ -166,7 +168,7 @@ class Overlay:
             self.status.configure(text=f"{s.get('session_type', '')} · {s.get('lap')}랩{team}{muted}", fg=self.T.c("good"))
 
         laps_left = res.get("laps_on_fuel")
-        self.v_fuel.configure(text=f"{f1(s.get('fuel'), ' L', 1)}   {f1(laps_left, ' 랩', 1)}")
+        self.v_fuel.configure(text=f"{f1(s.get('fuel'), ' L', 1)} · {f1(laps_left, '랩', 1)}")
         self.v_avg.configure(text=f"{f1(a.get('avg'))} · {f1(a.get('last5'))} · {f1(a.get('quali'))}")
 
         if not res.get("ok"):
@@ -182,28 +184,28 @@ class Overlay:
             color = self.T.c("text")
             if last_used is not None:
                 color = self.T.c("good") if last_used <= p["target_per_lap"] + 0.03 else self.T.c("bad")
-            self.v_target.configure(text=f"{f1(p['target_per_lap'])} L/랩   {f1(last_used)}", fg=color)
+            self.v_target.configure(text=f"{f1(p['target_per_lap'])} / {f1(last_used)}", fg=color)
             if p["next_pit_lap"]:
-                self.v_pit.configure(text=f"{p['next_pit_lap']}랩 끝 · 주유 {p['fuel_to_add']:.0f} L", fg=self.T.c("text"))
+                self.v_pit.configure(text=f"{p['next_pit_lap']}랩 · {p['fuel_to_add']:.0f} L", fg=self.T.c("text"))
             else:
-                self.v_pit.configure(text="없음 (끝까지)", fg=self.T.c("text"))
-            self.v_stint.configure(text=" / ".join(str(x) for x in p["stints"]) + f"   (체커 {res['final_lap']}랩)")
+                self.v_pit.configure(text="없음", fg=self.T.c("text"))
+            self.v_stint.configure(text=" / ".join(str(x) for x in p["stints"]) + f"  (체커 {res['final_lap']})")
             w = res.get("where_to_save")
             if p["saving_per_lap"] <= 0:
-                self.v_save.configure(text="세이브 필요 없음")
+                self.v_save.configure(text="—")
             elif w:
-                txt = ", ".join(f"{z['name']} {z['meters']}m" for z in w["zones"][:4])
-                more = "" if w["enough"] else " · 목표엔 부족, 데이터 더 필요"
-                self.v_save.configure(text=f"{txt}  (−{w['saving_per_lap']:.2f}L, +{w['time_loss_per_lap']:.1f}초 추정){more}")
+                txt = " · ".join(f"{z['name']} {z['meters']}m" for z in w["zones"][:3])
+                self.v_save.configure(text=txt + ("" if w["enough"] else " …"))
             else:
-                self.v_save.configure(text="브레이킹 데이터 모으는 중")
-        self.v_said.configure(text=self.last_said)
+                self.v_save.configure(text="데이터 모으는 중")
 
     def apply_theme(self):
         """설정 창에서 색을 바꾸면 바로 다시 칠함."""
         self.T.repaint()
         if getattr(self, "relative", None):
             self.relative.T.repaint()
+        if getattr(self, "radio", None):
+            self.radio.T.repaint()
 
     def run(self):
         self.root.mainloop()

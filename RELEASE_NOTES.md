@@ -1,3 +1,22 @@
+## iRacing Race Engineer KR v0.4.2
+
+제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo
+
+### 바뀐 것
+- **연료 창을 작게**: 여백을 줄이고 숫자와 기본 항목(연료 · 소모 · 전략 · 목표/지난 · 피트 · 스틴트 · 아낄 곳)만
+- **AI 무전 창 따로**: 엔지니어가 한 말은 길쭉한 "무전" 창에 표시 (15초 지나면 흐려짐, 몇 초 전에 말했는지 표시)
+- **마우스로 크기 조절**: 모든 오버레이(연료 창 · Relative · 무전 창) 오른쪽 아래 ◢ 를 잡고 끌기. 크기는 저장돼서 다음에도 그대로
+  - 연료 창 · Relative: 비율 그대로 커지고 작아짐
+  - 무전 창: 옆으로 끌면 길이, 위아래로 끌면 글자 크기
+- 오른쪽 클릭 메뉴에 "AI 무전 창 보이기/숨기기"
+
+### 이전 버전에서 올 때
+알림 창에서 "지금 업데이트"를 누르면 끝이에요. 무전 창은 처음에 연료 창 오른쪽에 떠요. 끌어서 원하는 곳에 두세요.
+
+버그 제보: Discord @chiyokokutsuki
+
+---
+
 ## iRacing Race Engineer KR v0.4.1
 
 제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo
