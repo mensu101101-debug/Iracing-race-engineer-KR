@@ -1,3 +1,25 @@
+## iRacing Race Engineer KR v0.4.10
+
+제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo
+
+### 대답이 짧고 명확해졌어요
+- **전략 추천은 AI 없이 바로 대답**: "전략 추천해줘", "전략 뭐로 할까?" → "풀푸시 추천. 다음 피트는 13랩 뒤, 21랩 끝." / "세이브 추천. 피트 없이 끝까지, 랩당 0.26리터 아껴."
+- AI 대답은 최대 2문장, 결론 먼저. 물어본 것만 대답해요.
+- 별표(강조)를 목소리가 읽어 버리던 문제, "(이모지는 제외해)" 같은 괄호 메모, gap_trend 같은 영어 데이터 이름이 대답에 섞이던 문제 수정
+- 간격이 좁혀지는지·벌어지는지를 AI가 거꾸로 말하던 문제 수정
+
+### 유료 AI · 목소리
+- Claude · ChatGPT 크레딧이 없으면 한 번만 알려 주고 30분 동안 무료 AI로 바로 대답 (매번 실패를 기다리지 않음). 충전 후 설정에서 저장하면 바로 다시 써요.
+- 참고: Claude 앱 구독(Pro 등)·사용 크레딧과 API 크레딧은 결제가 따로예요. 프로그램은 console.anthropic.com의 API 크레딧을 써요.
+- 고른 목소리 엔진(Gemini · ElevenLabs · 타입캐스트)의 키가 없으면 매번 실패하지 않고 바로 Edge 목소리로 말해요.
+
+### 이전 버전에서 올 때
+알림 창에서 "지금 업데이트"를 누르면 끝이에요.
+
+버그 제보: Discord @chiyokokutsuki
+
+---
+
 ## iRacing Race Engineer KR v0.4.9
 
 제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo
