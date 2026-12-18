@@ -42,6 +42,10 @@ def ok(msg):
 os.environ["PYTHONIOENCODING"] = "utf-8"
 app = subprocess.Popen([sys.executable, "-u", "main.py", "--sim", "--no-voice", "--no-ai", "--speed", "20"], cwd=SRC,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+LOG = []
+import threading as _th
+# 프로그램 출력을 계속 읽어 줌 (안 읽으면 출력 통로가 가득 차서 프로그램이 멈춤 — 테스트 쪽 문제)
+_th.Thread(target=lambda: [LOG.append(l) for l in app.stdout], daemon=True).start()
 BASE = "http://127.0.0.1:8793"
 for _ in range(80):
     try:
@@ -398,7 +402,8 @@ for _ in range(15):
 (ok if app.poll() is not None else bad)("끝내기 버튼으로 프로그램이 꺼짐")
 if app.poll() is None:
     app.kill()
-log = app.stdout.read()
+time.sleep(1)
+log = "".join(LOG)
 tb = [m.start() for m in re.finditer("Traceback", log)]
 if tb:
     for p in tb[:5]:

@@ -103,9 +103,15 @@ def show_console(show):
         return
     try:
         import ctypes
-        h = ctypes.windll.kernel32.GetConsoleWindow()
+        k32 = ctypes.windll.kernel32
+        h = k32.GetConsoleWindow()
         if h:
             ctypes.windll.user32.ShowWindow(h, 5 if show else 0)
+        # CMD 창을 마우스로 클릭하면 Windows가 글자 출력을 멈춰서 프로그램 전체가 멈출 수 있음 → 빠른 편집 모드 끔
+        hin = k32.GetStdHandle(-10)
+        mode = ctypes.c_uint32()
+        if hin and k32.GetConsoleMode(hin, ctypes.byref(mode)):
+            k32.SetConsoleMode(hin, (mode.value & ~0x0040) | 0x0080)    # QUICK_EDIT 끔, EXTENDED_FLAGS
     except Exception:
         pass
 
