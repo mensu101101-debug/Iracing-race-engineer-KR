@@ -281,10 +281,10 @@ class Engine:
         try:
             from hazard import damage_info
             d = damage_info(s)
-            if d["mandatory_repair"]:
-                msg += " 필수 수리 떴어."
-            elif d["optional_repair"]:
-                msg += " 데미지 있어."
+            level = 2 if d["mandatory_repair"] else (1 if d["optional_repair"] else 0)
+            if level > getattr(self, "_dmg_level", 0):        # 새로 생겼거나 더 심해졌을 때만
+                msg += " 필수 수리 떴어." if level == 2 else " 데미지 있어."
+            self._dmg_level = level
         except Exception:
             pass
         self.voice.say(msg)
