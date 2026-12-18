@@ -144,6 +144,7 @@ def damage_say(d, pace=None):
     if d.get("optional_repair"):
         parts.append(f"선택 수리 {d['optional_repair_left_s']}초" if d.get("optional_repair_left_s") else "선택 수리 있음")
     if parts:
-        end = "야." if parts[-1].endswith("초") else "어."
-        return ", ".join(parts) + end + (f" {pace}" if pace else "")
+        txt = ", ".join(parts)
+        txt = txt[:-2] + "있어." if txt.endswith("있음") else txt + "야."
+        return txt + (f" {pace}" if pace else "")
     return "큰 데미지 없어." + (f" {pace}" if pace else "")
