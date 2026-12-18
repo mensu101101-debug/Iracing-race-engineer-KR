@@ -310,7 +310,8 @@ try:
         br = pw.chromium.launch(channel="msedge", headless=True)
         pg = br.new_page(viewport={"width": 1200, "height": 850})
         pg.on("pageerror", lambda e: errors.append(f"페이지 오류: {e}"))
-        pg.on("console", lambda m: errors.append(f"콘솔 {m.type}: {m.text}") if m.type == "error" else None)
+        pg.on("console", lambda m: errors.append(f"콘솔 {m.type}: {m.text}")
+              if m.type == "error" and "status of 400" not in m.text else None)
         pg.on("dialog", lambda d: d.dismiss())
         def on_resp(r):
             if r.status >= 500:

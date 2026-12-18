@@ -166,20 +166,53 @@ class UiBridge:
     def __init__(self, root):
         self.root = root
         self.q = queue.Queue()
+        self.busy = None
+        self.last_pump = time.time()
         root.after(40, self._pump)
+        threading.Thread(target=self._watch, daemon=True, name="ui_watch").start()
 
     def _pump(self):
+        self.last_pump = time.time()
         try:
-            while True:
-                fn, box, ev = self.q.get_nowait()
+            for _ in range(100):
+                try:
+                    fn, box, ev = self.q.get_nowait()
+                except queue.Empty:
+                    break
+                self.busy = (fn, time.time())
                 try:
                     box["v"] = fn()
-                except Exception as e:
-                    box["e"] = e
-                ev.set()
-        except queue.Empty:
-            pass
-        self.root.after(40, self._pump)
+                except BaseException as e:            # 어떤 오류여도 이 연결 고리는 안 끊기게
+                    box["e"] = e if isinstance(e, Exception) else RuntimeError(repr(e))
+                    if not isinstance(e, Exception):
+                        import traceback
+                        print("[패널] 화면 작업 중 큰 오류:", "".join(traceback.format_exception(e)), flush=True)
+                finally:
+                    self.busy = None
+                    ev.set()
+        finally:
+            try:
+                self.root.after(40, self._pump)
+            except Exception as e:
+                print(f"[패널] 화면 연결 끊김: {e}", flush=True)
+
+    def _watch(self):
+        """화면 작업 하나가 5초 넘게 안 끝나면 그 위치를 기록 (원인 찾기용)."""
+        import traceback
+        reported = None
+        while True:
+            time.sleep(1)
+            b = self.busy
+            if b and time.time() - b[1] > 5 and b is not reported:
+                reported = b
+                frames = sys._current_frames()
+                main = frames.get(threading.main_thread().ident)
+                where = "".join(traceback.format_stack(main)[-12:]) if main else "?"
+                print(f"[패널] 화면 작업이 {time.time() - b[1]:.0f}초째 안 끝남: {getattr(b[0], '__name__', b[0])}\n{where}",
+                      flush=True)
+            if not b and time.time() - self.last_pump > 5 and self.q.qsize():
+                print(f"[패널] 화면 작업 줄이 {self.q.qsize()}개 쌓였는데 처리가 안 됨", flush=True)
+                time.sleep(10)
 
     def call(self, fn, timeout=4.0):
         box, ev = {}, threading.Event()
@@ -677,7 +710,10 @@ class Panel:
                     if path == "/api/overlay_cfg":
                         return self._send(200, panel.set_overlay_cfg(data.get("id"), data.get("values") or {}))
                     if path == "/api/settings":
-                        return self._send(200, {"saved": panel.set_settings(data)})
+                        try:
+                            return self._send(200, {"saved": panel.set_settings(data)})
+                        except ValueError as e:                 # 잘못된 값 (예: 같은 키를 두 기능에)
+                            return self._send(400, {"error": str(e)})
                     if path == "/api/keys":
                         return self._send(200, {"keys": panel.set_keys(data)})
                     if path == "/api/test_key":
