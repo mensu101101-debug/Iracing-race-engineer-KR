@@ -70,14 +70,16 @@ def windows_of(pid):
 def shot(name):
     from PIL import ImageGrab
     img = ImageGrab.grab()
+    img = img.convert("RGB").resize((img.width // 2, img.height // 2))
     buf = io.BytesIO()
-    img.convert("RGB").save(buf, "JPEG", quality=60)
+    img.save(buf, "JPEG", quality=55)
     print(f"IMG-BEGIN {name} " + base64.b64encode(buf.getvalue()).decode() + " IMG-END", flush=True)
 
 
 time.sleep(4)
 print("state", [(o["id"], o["state"]) for o in json.loads(urllib.request.urlopen(BASE + "/api/state").read())["overlays"]])
 print("ON  windows (제목, 폭, 높이, 클릭통과):", windows_of(app.pid))
+print("이미지 크기 제한 때문에 화면은 작게 찍음", flush=True)
 shot("overlays_on")
 post("/api/overlay", {"action": "move_all"})
 time.sleep(1.5)
@@ -102,7 +104,8 @@ if edge:
     if os.path.exists(out):
         from PIL import Image
         buf = io.BytesIO()
-        Image.open(out).convert("RGB").save(buf, "JPEG", quality=70)
+        im = Image.open(out).convert("RGB")
+        im.resize((im.width * 3 // 4, im.height * 3 // 4)).save(buf, "JPEG", quality=60)
         print("IMG-BEGIN panel " + base64.b64encode(buf.getvalue()).decode() + " IMG-END", flush=True)
 print("edge:", edge)
 post("/api/action", {"name": "quit"})
