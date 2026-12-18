@@ -121,6 +121,45 @@ def mask(v):
     return ("•••• " + v[-4:]) if len(v) > 8 else ("설정됨" if v else "")
 
 
+_EXAMPLE = None
+
+
+def _typed(values):
+    """화면에서 온 값을 config.example.json의 종류(숫자 · 켜기/끄기 · 글자)에 맞춤.
+    빈 값(None)이나 숫자가 아닌 숫자 칸은 버림 → 저장 오류·나중에 음성/계산 오류 방지."""
+    global _EXAMPLE
+    if _EXAMPLE is None:
+        try:
+            from paths import resource
+            _EXAMPLE = json.loads(resource("config.example.json").read_text(encoding="utf-8-sig"))
+        except Exception:
+            _EXAMPLE = {}
+    out = {}
+    for k, v in values.items():
+        d = _EXAMPLE.get(k)
+        if v is None:
+            if k not in _EXAMPLE or d is None:
+                out[k] = None                 # 예: 장치 '기본값'
+            elif isinstance(d, str):
+                out[k] = ""
+            continue
+        try:
+            if isinstance(d, bool):
+                v = v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "on", "yes")
+            elif isinstance(d, int):
+                v = int(round(float(v)))
+            elif isinstance(d, float):
+                v = float(v)
+                if v != v or v in (float("inf"), float("-inf")):
+                    continue
+            elif isinstance(d, str) and not isinstance(v, str):
+                v = str(v)
+        except (TypeError, ValueError):
+            continue
+        out[k] = v
+    return out
+
+
 class UiBridge:
     """웹서버 스레드 → tkinter 메인 스레드로 일을 넘김 (tkinter는 메인 스레드에서만 만져야 함)."""
 
@@ -318,6 +357,7 @@ class Panel:
         from setup_wizard import SetupWizard
         auto_keys = {k for k, _, _, _ in SetupWizard.AUTO_ITEMS}
         clean = {k: v for k, v in (values or {}).items() if k in SETTINGS_KEYS or k in auto_keys}
+        clean = _typed(clean)
         for k in ("cover_size", "cover_x", "cover_y", "cover_bg_opacity", "voice_auto_briefing_s"):
             if k in clean:
                 try:
@@ -328,6 +368,8 @@ class Panel:
             clean["output_gain"] = max(0.2, min(2.0, float(clean["output_gain"])))
         if "mic_silence_seconds" in clean:
             clean["mic_silence_seconds"] = max(0.4, min(2.0, float(clean["mic_silence_seconds"])))
+        if "auto" in (values or {}) and isinstance(values["auto"], dict):     # 자동 알림 묶음
+            clean.update({k: bool(v) for k, v in values["auto"].items() if k in auto_keys})
         if "hotkeys" in clean:
             hk = {str(k): str(v).lower().strip() for k, v in (clean["hotkeys"] or {}).items() if v is not None}
             dup = [v for v in hk.values() if v and list(hk.values()).count(v) > 1]

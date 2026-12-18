@@ -39,6 +39,7 @@ def ok(msg):
     print("  ✅", msg, flush=True)
 
 
+os.environ["PYTHONIOENCODING"] = "utf-8"
 app = subprocess.Popen([sys.executable, "-u", "main.py", "--sim", "--no-voice", "--no-ai", "--speed", "20"], cwd=SRC,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
 BASE = "http://127.0.0.1:8793"
@@ -116,7 +117,7 @@ print("== 3. 설정 저장 (그대로 다시 저장 → 바꿔서 저장 → 디
 plain = {k: v for k, v in values.items() if k not in ("hotkeys", "auto", "colors_now") and not isinstance(v, dict)}
 st, r = post("/api/settings", plain)
 (ok if st == 200 else bad)(f"전체 설정 다시 저장 → {st} {'' if st == 200 else r}")
-st, r = post("/api/settings", {"voice_auto_incident_ahead": False, "tts_rate": 5})
+st, r = post("/api/settings", {"voice_auto_incident_ahead": False, "cover_size": 80})
 disk = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8-sig"))
 (ok if st == 200 and disk.get("voice_auto_incident_ahead") is False else bad)(f"설정 하나 바꿔 저장 → 파일에 반영 {disk.get('voice_auto_incident_ahead')}")
 post("/api/settings", {"voice_auto_incident_ahead": True})
@@ -127,8 +128,11 @@ post("/api/settings", {"hotkeys": values.get("hotkeys")})
 st, r = post("/api/settings", {"auto": {"voice_auto_incidents": False}})
 (ok if st == 200 else bad)(f"자동 알림 묶음 저장 → {st}")
 post("/api/settings", {"auto": {"voice_auto_incidents": True}})
-st, r = post("/api/settings", {"definitely_not_a_setting": 1, "tts_rate": "이상한 값"})
-(ok if st in (200, 400) and alive("이상한 값") else bad)(f"이상한 값 저장 → {st}")
+st, r = post("/api/settings", {"definitely_not_a_setting": 1, "cover_size": "이상한 값", "mic_silence_seconds": None, "check_updates": "false"})
+disk = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8-sig"))
+(ok if st == 200 and disk.get("cover_size") == 80 and isinstance(disk.get("mic_silence_seconds"), (int, float))
+ and disk.get("check_updates") is False and alive("이상한 값") else bad)(
+    f"이상한 값 저장 → {st} (cover_size {disk.get('cover_size')}, mic {disk.get('mic_silence_seconds')}, 업데이트 {disk.get('check_updates')})")
 alive("설정 저장")
 
 print("== 4. API 키 (저장해도 화면엔 가려서)")
@@ -233,6 +237,16 @@ for _ in range(3):
     time.sleep(1.2)
     seen.append(states())
 print("  F6 누를 때마다:", seen)
+if len({tuple(x) for x in seen}) < 3:
+    try:
+        import keyboard
+        for _ in range(3):
+            keyboard.send("f6")
+            time.sleep(1.2)
+            seen.append(states())
+        print("  keyboard.send로 다시:", seen[-3:])
+    except Exception as e:
+        print("  keyboard 모듈:", e)
 (ok if len({tuple(s) for s in seen}) >= 3 else bad)("F6으로 켜짐 → 이동 → 꺼짐이 바뀜")
 for oid in ids:
     post("/api/overlay", {"id": oid, "action": "set", "state": "on"})
@@ -261,7 +275,8 @@ for name, args in (("cover_test", [2]), ("cover_toggle", []), ("cover_toggle", [
     st, r = post("/api/action", {"name": name, "args": args})
     want = 404 if name == "없는동작" else 200
     time.sleep(0.8)
-    (ok if st == want and alive(name) else bad)(f"동작 {name} → {st}")
+    sst = get("/api/state")[0]
+    (ok if st == want and alive(name) and sst == 200 else bad)(f"동작 {name} → {st} (그 뒤 상태 {sst})")
 
 print("== 12. 설정 창 화면 (Edge로 모든 메뉴 · 탭 · 스위치)")
 errors = []
@@ -273,14 +288,26 @@ try:
         pg.on("pageerror", lambda e: errors.append(f"페이지 오류: {e}"))
         pg.on("console", lambda m: errors.append(f"콘솔 {m.type}: {m.text}") if m.type == "error" else None)
         pg.on("dialog", lambda d: d.dismiss())
-        pg.on("response", lambda r: errors.append(f"서버 {r.status}: {r.url}") if r.status >= 500 else None)
+        def on_resp(r):
+            if r.status >= 500:
+                try:
+                    body = r.text()[:200]
+                except Exception:
+                    body = ""
+                req = r.request.post_data or ""
+                errors.append(f"서버 {r.status}: {r.url} 보낸 것 {req[:200]} → {body}")
+        pg.on("response", on_resp)
         pg.goto(BASE + "/panel")
         pg.wait_for_timeout(2500)
         navs = pg.eval_on_selector_all(".nav button[data-p]", "els=>els.map(e=>e.dataset.p)")
         print("  메뉴:", navs)
         clicked = 0
         for p in navs:
-            pg.click(f'.nav button[data-p="{p}"]')
+            st0, b0 = get("/api/state")
+            if st0 != 200:
+                errors.append(f"'{p}' 화면 전에 이미 상태 읽기 실패 {st0} {b0}")
+                break
+            pg.click(f'.nav button[data-p="{p}"]', timeout=8000)
             pg.wait_for_timeout(500)
             tabn = pg.eval_on_selector_all(".tabs button", "els=>els.length")
             for t in range(max(tabn, 1)):
@@ -309,6 +336,9 @@ try:
                             if "detached" not in str(e) and "not attached" not in str(e):
                                 errors.append(f"{p}/{t} {kind}#{i}: {str(e)[:120]}")
                         pg.wait_for_timeout(120)
+                    if get("/api/state")[0] != 200:
+                        errors.append(f"'{p}' 탭 {t}의 {kind} 조작 뒤 프로그램 화면이 멈춤")
+                        raise RuntimeError("멈춤")
             if app.poll() is not None:
                 errors.append(f"{p} 화면 조작 뒤 프로그램 꺼짐")
                 break

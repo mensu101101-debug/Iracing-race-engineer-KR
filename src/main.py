@@ -161,7 +161,8 @@ def setup_hotkeys(cfg, engine, ai, voice):
         key = hk.get(name)
         if key:
             try:
-                keyboard.add_hotkey(key, lambda f=fn: threading.Thread(target=f, daemon=True).start())
+                keyboard.add_hotkey(key, lambda f=fn, n=name: (print(f"[단축키] {n} 눌림", flush=True),
+                                                               threading.Thread(target=f, daemon=True).start()))
             except Exception as e:
                 print(f"[단축키] '{key}' 등록 실패: {e}")
     print("[단축키] " + ", ".join(f"{k}={v}" for k, v in hk.items()))
