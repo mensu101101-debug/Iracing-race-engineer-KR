@@ -1,10 +1,14 @@
 name: v0.5 Windows test
 
 # 릴리스 없이 v0.5 기능을 Windows에서 확인 (클릭 통과 · 패널 화면)
+# + 직접 써 볼 테스트용 EXE를 '미리 보기(prerelease)'로 올림 (자동 업데이트 대상 아님)
 on:
   push:
     branches: [v05-test]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   test:
@@ -17,3 +21,73 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: python -u tools/win_v05_test.py
+
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Version info
+        shell: pwsh
+        run: |
+          python build/make_version.py
+          $v = python -c "import sys; sys.path.insert(0, 'src'); import credits; print(credits.VERSION)"
+          echo "VER=v$v-test" >> $env:GITHUB_ENV
+
+      - name: Build EXE (PyInstaller)
+        run: >
+          pyinstaller --noconfirm --onedir --console
+          --name iRacing_Race_Engineer
+          --version-file build/version_info.txt
+          --paths src
+          --add-data "config.example.json;."
+          --add-data "assets;assets"
+          --collect-all PIL
+          --collect-all pygame
+          --hidden-import pyttsx3.drivers
+          --hidden-import pyttsx3.drivers.sapi5
+          --collect-submodules comtypes
+          --collect-all faster_whisper
+          --collect-all ctranslate2
+          --collect-all onnxruntime
+          --collect-all av
+          --collect-all _sounddevice_data
+          --collect-all edge_tts
+          --collect-all irsdk
+          --hidden-import yaml.cyaml
+          --hidden-import yaml._yaml
+          src/main.py
+
+      - name: Smoke test (EXE starts)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist/iRacing_Race_Engineer/iRacing_Race_Engineer.exe -ArgumentList "--help" -NoNewWindow -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "EXE --help failed: $($p.ExitCode)" }
+
+      - name: Add launchers and docs
+        shell: pwsh
+        run: |
+          Copy-Item dist_extras/* dist/iRacing_Race_Engineer/
+          Copy-Item corners.json, config.example.json, README.md, LICENSE.txt dist/iRacing_Race_Engineer/
+          Compress-Archive -Path dist/iRacing_Race_Engineer -DestinationPath "iRacing_Race_Engineer_KR_$env:VER.zip"
+          echo "ZIP=iRacing_Race_Engineer_KR_$env:VER.zip" >> $env:GITHUB_ENV
+
+      - name: Test pre-release (not latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.VER }}
+          name: "[테스트] iRacing Race Engineer KR ${{ env.VER }}"
+          target_commitish: ${{ github.sha }}
+          files: ${{ env.ZIP }}
+          body: "테스트용 미리 보기 빌드예요. 자동 업데이트 대상이 아니고, 정식 버전은 따로 올라와요."
+          prerelease: true
+          make_latest: false
