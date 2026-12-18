@@ -20,6 +20,11 @@ from paths import DATA_DIR
 POS_FILE = DATA_DIR / "overlay_pos.json"
 
 
+FUEL_ROWS = [("fuel", "연료", True), ("avg", "소모 평균·5랩·퀄", True), ("strat", "전략", True),
+             ("target", "목표 / 지난", True), ("pit", "피트", True), ("stint", "스틴트", True),
+             ("save", "아낄 곳", True), ("inc", "인시던트", True)]
+
+
 def f1(v, unit="", d=2):
     return "—" if v is None else f"{v:.{d}f}{unit}"
 
@@ -58,22 +63,25 @@ class Overlay:
         self.status = T.reg(tk.Label(head, text="연결 대기", font=F(8), padx=0, pady=0), fg="label", bg="bg")
         self.status.pack(side="right", padx=(8, 0))
 
-        def row(r, title, size=10):
-            F.pad(T.reg(tk.Label(frame, text=title, font=F(8), anchor="w", padx=0, pady=0), fg="label", bg="bg"),
-                  padx=0).grid(row=r, column=0, sticky="w", padx=(0, 8))
+        self.fuel_rows = {}               # id → (이름표, 값) — 설정 패널에서 보일 줄을 고름
+
+        def row(r, rid, title, size=10):
+            t = F.pad(T.reg(tk.Label(frame, text=title, font=F(8), anchor="w", padx=0, pady=0), fg="label", bg="bg"),
+                      padx=0)
             v = T.reg(tk.Label(frame, text="—", font=F(size, "bold"), anchor="w", justify="left", padx=0, pady=0),
                       fg="text", bg="bg")
-            v.grid(row=r, column=1, sticky="w")
+            self.fuel_rows[rid] = (r, t, v)
             return v
 
-        self.v_fuel = row(1, "연료", 11)
-        self.v_avg = row(2, "소모 평균·5랩·퀄", 9)
-        self.v_strat = row(3, "전략")
-        self.v_target = row(4, "목표 / 지난")
-        self.v_pit = row(5, "피트")
-        self.v_stint = row(6, "스틴트", 9)
-        self.v_save = row(7, "아낄 곳", 9)
-        self.v_inc = row(8, "인시던트", 9)
+        self.v_fuel = row(1, "fuel", "연료", 11)
+        self.v_avg = row(2, "avg", "소모 평균·5랩·퀄", 9)
+        self.v_strat = row(3, "strat", "전략")
+        self.v_target = row(4, "target", "목표 / 지난")
+        self.v_pit = row(5, "pit", "피트")
+        self.v_stint = row(6, "stint", "스틴트", 9)
+        self.v_save = row(7, "save", "아낄 곳", 9)
+        self.v_inc = row(8, "inc", "인시던트", 9)
+        self.layout_rows()
         from credits import SHORT
         T.reg(tk.Label(frame, text=SHORT, fg="#5A5A5A", font=F(6), anchor="w", padx=0, pady=0), bg="bg").grid(
             row=9, column=0, columnspan=2, sticky="w")
@@ -92,8 +100,8 @@ class Overlay:
         self.menu.add_command(label="전략: 세이브 (피트 1회 줄이기)", command=lambda: engine.set_strategy("save"))
         self.menu.add_separator()
         self.menu.add_command(label="팀 (방 만들기 · 참가)", command=lambda: self.on_team and self.on_team())
-        self.menu.add_command(label="Relative 창 보이기/숨기기", command=lambda: self.relative.toggle())
-        self.menu.add_command(label="AI 무전 창 보이기/숨기기", command=lambda: self.radio.toggle())
+        self.menu.add_command(label="설정 패널 열기", command=lambda: self.on_panel and self.on_panel())
+        self.menu.add_command(label="이동 모드 끝내기 (전체)", command=lambda: self.modes.move_all())
         self.menu.add_command(label="음성 끄기/켜기", command=voice.toggle_mute)
         self.menu.add_command(label="레이스 결과 저장 (평균 랩타임 포함)",
                               command=lambda: __import__("threading").Thread(target=engine.save_results,
@@ -109,6 +117,7 @@ class Overlay:
         self.menu.add_command(label="업데이트 확인", command=lambda: self.on_check_update and self.on_check_update())
         self.menu.add_command(label="종료", command=self.quit)
         self.on_settings = None
+        self.on_panel = None
         self.on_toggle_cover = None
         self.on_check_update = None
         self.on_team = None
@@ -119,7 +128,35 @@ class Overlay:
         self.relative = RelativeWindow(root, engine, cfg, self.menu)
         from radio_window import RadioWindow
         self.radio = RadioWindow(root, cfg, self.menu)
+        from spotter_window import SpotterWindow
+        self.spotter = SpotterWindow(root, engine, cfg)
+
+        # 창마다 꺼짐 → 켜짐(클릭 통과) → 이동 모드 (설정 패널 버튼 · 단축키로 바꿈)
+        from paths import update_config
+        from winmode import OverlayModes, mode_hook
+        self.modes = m = OverlayModes(cfg, save_cfg=update_config)
+        self.frame = frame
+        m.register("fuel", "연료 계산기", root, mode_hook(root, frame, self.grip, T, F),
+                   desc="연료 · 전략 · 피트 · 인시던트")
+        rel = self.relative
+        m.register("relative", "Relative", rel.win, mode_hook(rel.win, rel.frame, rel.grip, rel.T, rel.F),
+                   default="on" if cfg.get("relative_enabled", True) else "off", desc="앞뒤 3대 간격 · iRating · 라이선스")
+        rad = self.radio
+        m.register("radio", "AI 무전", rad.win, mode_hook(rad.win, rad.frame, rad.grip, rad.T, rad.F),
+                   default="on" if cfg.get("radio_enabled", True) else "off", desc="엔지니어가 한 말 자막")
+        m.register("spotter", "스포터", self.spotter.win, self.spotter.on_mode, desc="옆 차 · 앞뒤 차 거리 (m)")
         root.after(250, self.refresh)
+
+    def layout_rows(self):
+        """설정에서 고른 줄만 보이게."""
+        show = self.cfg.get("fuel_rows") or [k for k, _, _ in FUEL_ROWS]
+        for rid, (r, t, v) in self.fuel_rows.items():
+            if rid in show:
+                t.grid(row=r, column=0, sticky="w", padx=(0, 8))
+                v.grid(row=r, column=1, sticky="w")
+            else:
+                t.grid_forget()
+                v.grid_forget()
 
     # --------------------------------------------------------- 창 조작
     def _start_move(self, e):
@@ -232,7 +269,7 @@ class Overlay:
         """화면 새로고침: 연료 창 · Relative · 무전 창을 다시 그림 (위치·크기는 그대로)."""
         self.apply_theme()
         wins = [self.root]
-        for name in ("relative", "radio"):
+        for name in ("relative", "radio", "spotter"):
             obj = getattr(self, name, None)
             if obj is not None:
                 wins.append(obj.win)
@@ -248,6 +285,19 @@ class Overlay:
                 w.lift()
             except Exception:
                 pass
+        if getattr(self, "modes", None):
+            self.modes.reapply()
+
+    def set_alpha(self, a):
+        """투명도 바로 바꾸기 (설정 패널)."""
+        self.cfg["overlay_alpha"] = a
+        for w in (self.root, self.relative.win, self.radio.win):
+            try:
+                w.attributes("-alpha", a)
+            except Exception:
+                pass
+        self.spotter.set_alpha(a)
+        self.modes.reapply()
 
     def apply_theme(self):
         """설정 창에서 색을 바꾸면 바로 다시 칠함."""
@@ -256,6 +306,9 @@ class Overlay:
             self.relative.T.repaint()
         if getattr(self, "radio", None):
             self.radio.T.repaint()
+        if getattr(self, "spotter", None):
+            self.spotter.T.repaint()
+            self.spotter._last = None
 
     def run(self):
         self.root.mainloop()

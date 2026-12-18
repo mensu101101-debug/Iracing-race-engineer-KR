@@ -82,9 +82,6 @@ class RadioWindow:
                 self.text.configure(fg=self.T.c("label"))
         self.win.after(1000, self._tick)
 
-    def toggle(self):
-        self.visible = not self.visible
-        (self.win.deiconify if self.visible else self.win.withdraw)()
 
     # ---------------------------------------------------------------- 크기
     def _apply_width(self):

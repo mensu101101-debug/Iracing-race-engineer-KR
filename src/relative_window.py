@@ -30,6 +30,33 @@ ROWS = 7          # 앞 3 + 나 + 뒤 3
 from theme import Themed, class_color as theme_class_color, readable
 
 
+# 보여 줄 수 있는 열 (설정 패널 '구성'에서 고름): id → (이름, 기본으로 보임)
+COLUMNS = [("pos", "순위", True), ("num", "차 번호", True), ("name", "이름", True), ("ir", "iRating", True),
+           ("lic", "라이선스 (SR 색)", True), ("last", "지난 랩", False), ("gap", "간격", True)]
+DEFAULT_COLUMNS = [c for c, _, on in COLUMNS if on]
+
+# iRacing 라이선스 색 (R 루키 빨강 · D 주황 · C 노랑 · B 초록 · A 파랑 · P 프로 검정)
+LIC_COLORS = {"R": ("#D9342B", "#FFFFFF"), "D": ("#F07F1A", "#000000"), "C": ("#F2C21B", "#000000"),
+              "B": ("#2FA84F", "#FFFFFF"), "A": ("#1F73D9", "#FFFFFF"), "P": ("#1C1C1C", "#FFFFFF"),
+              "W": ("#1C1C1C", "#FFFFFF")}
+
+
+def lic_parts(lic):
+    """'A 3.12' → ('A', '3.12'), 'Pro/WC 4.99' → ('P', '4.99')"""
+    parts = (lic or "").split()
+    if not parts:
+        return None, ""
+    cls = parts[0][:1].upper()
+    return cls, (parts[1] if len(parts) > 1 else "")
+
+
+def lap_str(t):
+    if not t:
+        return ""
+    m, sec = divmod(t, 60)
+    return f"{int(m)}:{sec:06.3f}" if m else f"{sec:.3f}"
+
+
 def short_ir(v):
     if not v:
         return ""
@@ -58,10 +85,10 @@ class RelativeWindow:
         win.geometry(f"+{x}+{y}")
         self.menu = menu
 
-        frame = F.pad(T.reg(tk.Frame(win, highlightthickness=2), bg="bg", highlightbackground="accent"),
-                      padx=6, pady=3)
+        self.frame = frame = F.pad(T.reg(tk.Frame(win, highlightthickness=2), bg="bg", highlightbackground="accent"),
+                                   padx=6, pady=3)
         frame.pack()
-        head = T.reg(tk.Frame(frame), bg="bg")
+        self.head = head = T.reg(tk.Frame(frame), bg="bg")
         head.grid(row=0, column=0, columnspan=6, sticky="we")
         T.reg(tk.Label(head, text="RELATIVE", font=F(9, "bold"), pady=0), fg="accent", bg="bg").pack(side="left")
         self.status = T.reg(tk.Label(head, text="", font=F(8), pady=0), fg="label", bg="bg")
@@ -77,13 +104,15 @@ class RelativeWindow:
                 "pos": T.reg(tk.Label(frame, text="", font=F(10, "bold"), width=4, anchor="e"), fg="text", bg="bg"),
                 "num": T.reg(tk.Label(frame, text="", font=F(10), width=4, anchor="e"), fg="text", bg="bg"),
                 "name": T.reg(tk.Label(frame, text="", font=F(10), width=18, anchor="w"), fg="text", bg="bg"),
-                "ir": T.reg(tk.Label(frame, text="", font=F(9), width=9, anchor="w"), fg="label", bg="bg"),
+                "ir": T.reg(tk.Label(frame, text="", font=F(9), width=5, anchor="e"), fg="label", bg="bg"),
+                "lic": tk.Label(frame, text="", font=F(8, "bold"), width=6, anchor="center"),
+                "last": T.reg(tk.Label(frame, text="", font=F(9), width=8, anchor="e"), fg="label", bg="bg"),
                 "gap": T.reg(tk.Label(frame, text="", font=F(11, "bold"), width=6, anchor="e"), fg="text", bg="bg"),
             }
-            for c, key in enumerate(["bar", "pos", "num", "name", "ir", "gap"]):
-                cells[key].configure(pady=0)
-                cells[key].grid(row=r + 1, column=c, sticky="we", padx=(0, 3), pady=0)
+            for w in cells.values():
+                w.configure(pady=0)
             self.rows.append(cells)
+        self.layout_columns()
 
         widgets = [win, frame, head] + list(frame.children.values()) + list(head.children.values())
         for w in widgets:
@@ -99,6 +128,20 @@ class RelativeWindow:
             win.withdraw()
         win.after(200, self.refresh)
 
+    def columns(self):
+        cols = self.cfg.get("relative_columns") or DEFAULT_COLUMNS
+        return [c for c, _, _ in COLUMNS if c in cols] or DEFAULT_COLUMNS
+
+    def layout_columns(self):
+        """설정에서 고른 열만 다시 배치."""
+        order = ["bar"] + self.columns()
+        for r, cells in enumerate(self.rows):
+            for key, w in cells.items():
+                w.grid_forget()
+            for c, key in enumerate(order):
+                cells[key].grid(row=r + 1, column=c, sticky="we", padx=(0, 3), pady=0)
+        self.head.grid_configure(columnspan=len(order))
+
     # ---------------------------------------------------------------- 창
     def _start_move(self, e):
         self._drag = (e.x_root - self.win.winfo_x(), e.y_root - self.win.winfo_y())
@@ -113,9 +156,6 @@ class RelativeWindow:
         except Exception:
             pass
 
-    def toggle(self):
-        self.visible = not self.visible
-        (self.win.deiconify if self.visible else self.win.withdraw)()
 
     # ---------------------------------------------------------------- 표시
     def refresh(self):
@@ -149,13 +189,19 @@ class RelativeWindow:
             return
         color, cls = self.car_color(car, me)
         pos = car.get("class_pos")
-        lic = (car.get("lic") or "").split(" ")[0]
         pit = " PIT" if car.get("in_pit") else ""
         cells["bar"].configure(bg=cls)
         cells["pos"].configure(text=f"P{pos}" if pos else "", fg=color, bg=bg)
         cells["num"].configure(text=f"#{car.get('car_number') or ''}", fg=color, bg=bg)
         cells["name"].configure(text=(car.get("name") or "")[:18] + pit, fg=color, bg=bg)
-        cells["ir"].configure(text=f"{short_ir(car.get('irating'))} {lic}".strip(), bg=bg, fg=self.T.c("label"))
+        cells["ir"].configure(text=short_ir(car.get("irating")), bg=bg, fg=self.T.c("label"))
+        lc, sr = lic_parts(car.get("lic"))
+        if lc and self.cfg.get("sr_colors", True) and lc in LIC_COLORS:
+            lbg, lfg = LIC_COLORS[lc]
+            cells["lic"].configure(text=f"{lc} {sr}".strip(), bg=lbg, fg=lfg)
+        else:
+            cells["lic"].configure(text=f"{lc or ''} {sr}".strip(), bg=bg, fg=self.T.c("label"))
+        cells["last"].configure(text=lap_str(car.get("last_lap_s")), bg=bg, fg=self.T.c("label"))
         gap = car.get("gap_s", 0.0)
         cells["gap"].configure(text="" if me else f"{gap:.1f}", fg=color, bg=bg)
 

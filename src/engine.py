@@ -43,6 +43,7 @@ class Engine:
         self.voice = voice
         self.fuel = FuelModel()
         self.lock = threading.Lock()
+        self.spotter = None
         self.state = None            # 마지막 텔레메트리
         self.meta = {}
         self.result = {"ok": False}  # 마지막 전략 계산
@@ -76,18 +77,40 @@ class Engine:
             return {}
 
     # ---------------------------------------------------------------- 루프
+    SPOT_HZ = 30          # 스포터는 초당 30번 (옆 차는 늦으면 쓸모없음), 나머지 계산은 초당 10번
+
     def run(self, hz=10):
         import diag
+        from spotter import SpotterTracker
+        self.spot_tracker = SpotterTracker()
+        every = max(1, round(self.SPOT_HZ / hz))
+        n = 0
         while True:
             t0 = time.perf_counter()
-            try:
-                self.tick()
-            except Exception as e:
-                print(f"[엔진] 오류: {e}")
-            ms = (time.perf_counter() - t0) * 1000
-            if ms > 300 and self.connected:
-                diag.log(f"엔진 계산 느림 {ms:.0f}ms")
-            time.sleep(1.0 / hz)
+            if n % every == 0:
+                try:
+                    self.tick()
+                except Exception as e:
+                    print(f"[엔진] 오류: {e}")
+                ms = (time.perf_counter() - t0) * 1000
+                if ms > 300 and self.connected:
+                    diag.log(f"엔진 계산 느림 {ms:.0f}ms")
+            n += 1
+            self._spot()
+            time.sleep(max(0.0, 1.0 / self.SPOT_HZ - (time.perf_counter() - t0)))
+
+    def _spot(self):
+        if not self.connected or not hasattr(self.reader, "spotter_snapshot"):
+            self.spotter = None
+            return
+        try:
+            sp = self.reader.spotter_snapshot()
+            self.spotter = self.spot_tracker.update(sp, (self.meta or {}).get("drivers"))
+        except Exception as e:
+            self.spotter = None
+            if not getattr(self, "_spot_err", False):
+                self._spot_err = True
+                print(f"[스포터] {e}")
 
     def tick(self):
         if not self.reader.check_connection():

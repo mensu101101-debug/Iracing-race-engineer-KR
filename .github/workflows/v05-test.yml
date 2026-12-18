@@ -1,0 +1,19 @@
+name: v0.5 Windows test
+
+# 릴리스 없이 v0.5 기능을 Windows에서 확인 (클릭 통과 · 패널 화면)
+on:
+  push:
+    branches: [v05-test]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -u tools/win_v05_test.py

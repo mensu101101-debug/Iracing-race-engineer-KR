@@ -31,7 +31,10 @@
     "strategy_push": "f15",
     "strategy_save": "f16",
     "mute": "f17",
-    "cover_toggle": "f18"
+    "cover_toggle": "f18",
+    "refresh": "f19",
+    "panel": "f20",
+    "overlay_move": "f21"
   },
   "pit_loss_s": 60,
   "refuel_rate_lps": 2.5,
@@ -80,6 +83,10 @@
   "voice_auto_save_feedback": false,
   "voice_auto_incidents": true,
   "voice_auto_incident_ahead": true,
+  "panel_on_start": true,
+  "panel_port": 8793,
+  "sr_colors": true,
+  "spotter_autohide": true,
   "voice_auto_strategy_change": false,
   "voice_team_orders": false,
   "voice_hold_on": true,

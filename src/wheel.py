@@ -107,18 +107,37 @@ class WheelInput:
                 print("[휠] 컨트롤러: " + ", ".join(f"{d['name']} (버튼 {d['buttons']}개)" for d in devs))
 
         rescan()
+        try:
+            pygame.event.clear()              # 켜기 전에 쌓인 옛 입력은 버림 (갑자기 실행되지 않게)
+        except Exception:
+            pass
         self._ready.set()
         last_scan = time.time()
+        events_ok = False                     # 버튼 이벤트가 한 번이라도 오면 이벤트 방식만 씀
         while not self._stop.is_set():
             try:
                 changed = False
+                # 1) 이벤트(버퍼) 방식: SDL이 눌림을 차례로 쌓아 둬서, 아주 짧게 눌렀다 떼도 놓치지 않음
                 for ev in pygame.event.get():
                     if ev.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
                         changed = True
+                    elif ev.type == pygame.JOYBUTTONDOWN:
+                        j = joys.get(getattr(ev, "instance_id", None))
+                        if j is not None:
+                            events_ok = True
+                            self._pressed({"guid": j.get_guid(), "name": j.get_name(), "kind": "button",
+                                           "index": ev.button})
+                    elif ev.type == pygame.JOYHATMOTION:
+                        j = joys.get(getattr(ev, "instance_id", None))
+                        if j is not None and tuple(ev.value) in HAT_DIRS:
+                            events_ok = True
+                            self._pressed({"guid": j.get_guid(), "name": j.get_name(), "kind": "hat",
+                                           "index": ev.hat, "dir": HAT_DIRS[tuple(ev.value)]})
                 if changed or (not joys and time.time() - last_scan > 5):
                     rescan()
                     last_scan = time.time()
-                for iid, j in list(joys.items()):
+                # 2) 예비: 이벤트가 안 오는 환경이면 상태를 비교해서 찾음
+                for iid, j in ([] if events_ok else list(joys.items())):
                     btns = tuple(j.get_button(b) for b in range(j.get_numbuttons()))
                     hats = tuple(j.get_hat(h) for h in range(j.get_numhats()))
                     old = prev.get(iid)

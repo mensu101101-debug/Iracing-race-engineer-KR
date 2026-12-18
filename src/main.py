@@ -29,6 +29,8 @@ def load_config():
 
 
 REFRESH = [lambda: None]      # 화면 새로고침 (오버레이가 만들어진 뒤에 채워짐)
+PANEL = [lambda: None]        # 설정 패널 열기
+MOVE = [lambda: None]         # 켜진 오버레이 전부 이동 모드 ↔ 켜짐
 
 
 def build_actions(engine, ai, voice):
@@ -41,6 +43,8 @@ def build_actions(engine, ai, voice):
         "mute": lambda: print("[음성] 음소거" if voice.toggle_mute() else "[음성] 켬"),
         "cover_toggle": engine.toggle_cover,
         "refresh": lambda: REFRESH[0](),
+        "panel": lambda: PANEL[0](),
+        "overlay_move": lambda: MOVE[0](),
     }
 
 
@@ -56,7 +60,7 @@ def setup_hotkeys(cfg, engine, ai, voice):
     except Exception:
         pass
     defaults = {"ask": "f13", "briefing": "f14", "strategy_push": "f15", "strategy_save": "f16",
-                "mute": "f17", "cover_toggle": "f18", "refresh": "f19"}
+                "mute": "f17", "cover_toggle": "f18", "refresh": "f19", "panel": "f20", "overlay_move": "f21"}
     hk = dict(defaults, **(cfg.get("hotkeys") or {}))      # 예전 config에 없는 키는 기본값으로
     actions = build_actions(engine, ai, voice)
     for name, fn in actions.items():
@@ -105,6 +109,13 @@ def main():
         return
 
     cfg = load_config()
+    # 이미 켜져 있으면: 그 프로그램의 설정 패널만 열고 끝 (팀 테스트로 한 PC에 두 개 띄울 때는 빼고)
+    if not args.team_port:
+        import panel as panel_mod
+        from paths import DATA_DIR as _DD
+        if panel_mod.try_existing(int(cfg.get("panel_port", panel_mod.DEFAULT_PORT) or panel_mod.DEFAULT_PORT), _DD):
+            print("[패널] 이미 실행 중이라 설정 패널만 열었어요.")
+            return
     # 처음 실행: AI 키가 하나도 없으면 설정 창을 한 번 띄움 ("나중에 하기"를 누르면 다음부터는 안 뜸)
     if not cfg.get("setup_shown"):
         try:
@@ -274,6 +285,28 @@ def main():
 
     ov.on_settings = open_settings
     ov.on_diag = diag.open_file
+
+    # 설정 패널 (웹 화면 앱 창)
+    import panel as panel_mod
+    from paths import DATA_DIR as _DD, update_config
+    panel_actions = {
+        "settings": lambda tab=None: open_settings(tab),
+        "team": team_win.open,
+        "save_results": lambda: threading.Thread(target=engine.save_results, daemon=True).start(),
+        "cover_toggle": engine.toggle_cover,
+        "mute": voice.toggle_mute,
+        "check_update": lambda: check_update(manual=True),
+        "diag": diag.open_file,
+        "refresh": refresh_all,
+        "quit": lambda: ov.root.after(300, lambda: os._exit(0)),
+    }
+    panel = panel_mod.Panel(cfg, ov, engine, voice, panel_actions, VERSION, update_config, _DD)
+    if panel.start():
+        PANEL[0] = panel.open
+        ov.on_panel = panel.open
+        if cfg.get("panel_on_start", True):
+            ov.root.after(800, panel.open)
+    MOVE[0] = lambda: ov.root.after(0, ov.modes.move_all)
     diag.screen_info(ov.root)
     diag.watch_ui(ov.root)
     ov.on_check_update = lambda: check_update(manual=True)

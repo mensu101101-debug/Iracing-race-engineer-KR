@@ -46,6 +46,8 @@ HOTKEYS = [
     ("mute", "음성 끄기/켜기", ""),
     ("cover_toggle", "셋업 가림막", "OBS 가림막 직접 켜기/끄기"),
     ("refresh", "화면 새로고침", "창이 비어 보이거나 깨져 보일 때 모든 창 다시 그리기"),
+    ("panel", "설정 패널 열기", "오버레이 켜기 · 이동 모드 · 구성"),
+    ("overlay_move", "이동 모드 켜기/끄기", "켜진 오버레이 전부 옮기기 ↔ 클릭 통과"),
 ]
 FKEYS = [f"f{i}" for i in range(13, 25)]
 DEFAULT_VOICES = ["ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural", "ko-KR-SunHiNeural"]
@@ -167,6 +169,7 @@ class SetupWizard:
                  wheel=None, classes_fn=None):
         self.path = ensure_config()
         self.cfg = json.loads(self.path.read_text(encoding="utf-8-sig"))
+        self._orig = json.loads(json.dumps(self.cfg))      # 열었을 때 값 (저장할 때 바뀐 것만 덮어쓰려고)
         self.voice, self.on_saved, self.first_run = voice, on_saved, first_run
         self.on_cover_test = on_cover_test
         # 휠 입력: 실행 중인 프로그램이 주는 함수(get_wheel) 또는 이미 켜진 WheelInput. 없으면 설정 창에서 따로 켬
@@ -514,7 +517,7 @@ class SetupWizard:
             r = i * 2 + 1
             tk.Label(box, text=title, fg=FG, bg=PANEL, font=self.F(10, "bold"), width=12, anchor="w").grid(
                 row=r, column=0, sticky="w", pady=(6, 0))
-            cur = hk.get(key, {"cover_toggle": "f18", "refresh": "f19"}.get(key, ""))
+            cur = hk.get(key, {"cover_toggle": "f18", "refresh": "f19", "panel": "f20", "overlay_move": "f21"}.get(key, ""))
             values = FKEYS + ([cur] if cur and cur not in FKEYS else [])
             cb, var = self._combo(box, values, cur, width=10)
             cb.configure(state="normal")          # 직접 입력도 가능 (예: ctrl+alt+1)
@@ -1440,7 +1443,17 @@ class SetupWizard:
         self.cfg.update(self._color_settings())
         self.cfg.update(self._premium_settings())
         self.cfg.update(self._word_settings())
+        # 이 창을 연 사이 다른 곳(새 설정 패널 등)에서 바꾼 값은 지키고, 여기서 바꾼 것만 덮어씀
+        try:
+            disk = json.loads(self.path.read_text(encoding="utf-8-sig"))
+        except Exception:
+            disk = {}
+        for k, v in self.cfg.items():
+            if k not in self._orig or self._orig[k] != v or k not in disk:
+                disk[k] = v
+        self.cfg = disk
         self.path.write_text(json.dumps(self.cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        self._orig = json.loads(json.dumps(self.cfg))
         self.saved = True
         if self.on_saved:
             try:

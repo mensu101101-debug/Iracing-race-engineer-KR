@@ -36,3 +36,16 @@ def ensure_config():
             print(f"[설정] config.json을 새로 만들었어: {cfg}")
             print("[설정] AI 질문을 쓰려면 config.json에 Groq 또는 Gemini 무료 키를 넣어줘 (README 참고).")
     return cfg
+
+
+def update_config(values):
+    """config.json에서 주어진 값만 바꿔 저장 (다른 값은 그대로)."""
+    import json
+    p = ensure_config()
+    try:
+        data = json.loads(p.read_text(encoding="utf-8-sig"))
+    except Exception:
+        data = {}
+    data.update(values)
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return data

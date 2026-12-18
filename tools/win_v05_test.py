@@ -1,0 +1,113 @@
+# -*- coding: utf-8 -*-
+"""v0.5 Windows 테스트: 가짜 레이스로 프로그램을 켜고
+1) 설정 패널 API로 오버레이 상태를 바꿔 보며 클릭 통과(WS_EX_TRANSPARENT)가 맞게 켜지고 꺼지는지
+2) 오버레이 화면 · 설정 패널(Edge) 화면을 찍어 로그로 보냄"""
+import base64
+import ctypes
+import ctypes.wintypes as wt
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+SRC = os.path.join(ROOT, "src")
+cfg = json.load(open(os.path.join(ROOT, "config.example.json"), encoding="utf-8"))
+cfg.update(setup_shown=True, check_updates=False, panel_on_start=False)
+json.dump(cfg, open(os.path.join(SRC, "config.json"), "w", encoding="utf-8"), ensure_ascii=False)
+
+app = subprocess.Popen([sys.executable, "-u", "main.py", "--sim", "--no-voice", "--no-ai", "--speed", "20"], cwd=SRC,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+BASE = "http://127.0.0.1:8793"
+for _ in range(60):
+    try:
+        urllib.request.urlopen(BASE + "/api/ping", timeout=1)
+        break
+    except Exception:
+        time.sleep(0.5)
+page = urllib.request.urlopen(BASE + "/panel").read().decode("utf-8")
+token = re.search(r'const TOKEN="([^"]+)"', page).group(1)
+
+
+def post(path, body):
+    req = urllib.request.Request(BASE + path, data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", "X-Panel-Token": token})
+    return json.loads(urllib.request.urlopen(req).read())
+
+
+u = ctypes.windll.user32
+WS_EX_TRANSPARENT = 0x20
+
+
+def windows_of(pid):
+    out = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+    def cb(h, _):
+        p = wt.DWORD()
+        u.GetWindowThreadProcessId(h, ctypes.byref(p))
+        if p.value == pid and u.IsWindowVisible(h):
+            buf = ctypes.create_unicode_buffer(200)
+            u.GetWindowTextW(h, buf, 200)
+            r = wt.RECT()
+            u.GetWindowRect(h, ctypes.byref(r))
+            ex = u.GetWindowLongW(h, -20)
+            out.append((buf.value, r.right - r.left, r.bottom - r.top, bool(ex & WS_EX_TRANSPARENT)))
+        return True
+    u.EnumWindows(cb, 0)
+    return out
+
+
+def shot(name):
+    from PIL import ImageGrab
+    img = ImageGrab.grab()
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, "JPEG", quality=60)
+    print(f"IMG-BEGIN {name} " + base64.b64encode(buf.getvalue()).decode() + " IMG-END", flush=True)
+
+
+time.sleep(4)
+print("state", [(o["id"], o["state"]) for o in json.loads(urllib.request.urlopen(BASE + "/api/state").read())["overlays"]])
+print("ON  windows (제목, 폭, 높이, 클릭통과):", windows_of(app.pid))
+shot("overlays_on")
+post("/api/overlay", {"action": "move_all"})
+time.sleep(1.5)
+print("MOVE windows:", windows_of(app.pid))
+shot("overlays_move")
+post("/api/overlay", {"action": "move_all"})
+post("/api/overlay", {"id": "radio", "action": "set", "state": "off"})
+time.sleep(1)
+print("radio off:", windows_of(app.pid))
+print("config", post("/api/config", {"relative_columns": ["pos", "num", "name", "lic", "last", "gap"], "overlay_alpha": 0.8}))
+time.sleep(1)
+
+edge = None
+for base in (os.environ.get("PROGRAMFILES(X86)"), os.environ.get("PROGRAMFILES")):
+    p = os.path.join(base or "", "Microsoft", "Edge", "Application", "msedge.exe")
+    if os.path.exists(p):
+        edge = p
+if edge:
+    out = os.path.abspath("panel.png")
+    subprocess.run([edge, "--headless=new", "--disable-gpu", f"--screenshot={out}", "--window-size=1180,820",
+                    "--virtual-time-budget=4000", BASE + "/panel"], timeout=60)
+    if os.path.exists(out):
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.open(out).convert("RGB").save(buf, "JPEG", quality=70)
+        print("IMG-BEGIN panel " + base64.b64encode(buf.getvalue()).decode() + " IMG-END", flush=True)
+print("edge:", edge)
+post("/api/action", {"name": "quit"})
+time.sleep(1)
+app.kill()
+log = app.stdout.read()
+print("---- app log ----")
+print(log[-3000:])

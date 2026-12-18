@@ -144,6 +144,7 @@ class IRacingReader:
                 "incidents": self._get("PlayerCarMyIncidentCount"),
                 "team_incidents": self._get("PlayerCarTeamIncidentCount"),
                 "session_flags": self._get("SessionFlags", 0) or 0,
+                "car_left_right": self._get("CarLeftRight"),
                 "session_state": self._get("SessionState"),
                 "engine_warnings": self._get("EngineWarnings", 0) or 0,
                 "repair_left_s": self._get("PitRepairLeft"),
@@ -159,6 +160,15 @@ class IRacingReader:
             }
         finally:
             ir.unfreeze_var_buffer_latest()
+
+    def spotter_snapshot(self):
+        """스포터용 가벼운 읽기 (초당 30번): 옆 차 신호 + 차마다 트랙 위치."""
+        g = self._get
+        meta = self._meta or {}
+        return {"clr": g("CarLeftRight"), "pct": g("CarIdxLapDistPct", []) or [],
+                "pit": g("CarIdxOnPitRoad", []) or [], "surface": g("CarIdxTrackSurface", []) or [],
+                "my_idx": meta.get("player_idx"), "track_m": meta.get("track_length_m"),
+                "driving": bool(g("IsOnTrack", False))}
 
 
 def _incident_limit(v):
@@ -371,10 +381,13 @@ class SimReader:
                 self.gap_ahead = max(0.3, self.gap_ahead + random.uniform(-0.6, 0.5))
                 self.gap_behind = max(0.3, self.gap_behind + random.uniform(-0.5, 0.6))
         self._sim_crash()
+        clr = self._sim_side()
         for f in self.field:
             if f["pit_until"] is not None:
                 if self.sim_t >= f["pit_until"]:
                     f["pit_until"] = None
+                continue
+            if f is getattr(self, "side_car", None):        # 스포터 테스트: 내 옆을 지나가는 차
                 continue
             if f.get("stopped_until"):                       # 가짜 사고: 잠깐 멈춤
                 if self.sim_t < f["stopped_until"]:
@@ -416,6 +429,7 @@ class SimReader:
             "incidents": self._sim_incidents(dt),
             "team_incidents": None,
             "session_flags": 0x0008 if any(f.get("stopped_until") for f in self.field) else 0x0004,
+            "car_left_right": clr,
             "session_state": 4,
             "engine_warnings": 0x0100 if self.inc >= 4 else 0,
             "repair_left_s": 0.0,
@@ -426,6 +440,50 @@ class SimReader:
             "laps_remain": None,
             "gaps": None,
         }
+
+    CAR_L = 4.6
+
+    def _sim_side(self):
+        """가짜 옆 차: 게임 시간 30~60초마다 한 대가 왼쪽/오른쪽에서 12 m 뒤 → 12 m 앞으로 천천히 지나감."""
+        now = self.sim_t
+        ev = getattr(self, "side_ev", None)
+        if ev is None and now >= getattr(self, "next_side", 20):
+            free = [f for f in self.field if f["pit_until"] is None and not f.get("stopped_until")]
+            if free:
+                f = random.choice(free)
+                ev = self.side_ev = {"car": f, "side": random.choice([2, 3]), "t0": now,
+                                     "dur": random.uniform(12, 20), "dir": random.choice([1, -1])}
+                self.side_car = f
+        if ev is None:
+            return 1
+        k = (now - ev["t0"]) / ev["dur"]
+        if k >= 1:
+            self.side_ev = self.side_car = None
+            self.next_side = now + random.uniform(30, 60)
+            return 1
+        off = (-12 + 24 * k) * ev["dir"]
+        ev["car"]["pct"] = (self.pct + off / self.TRACK_M) % 1.0
+        self.side_off = off
+        return ev["side"] if abs(off) < self.CAR_L + 0.6 else 1
+
+    def spotter_snapshot(self):
+        cars = {f["idx"]: f for f in self.field}
+        n = max(cars) + 1 if cars else 1
+        pct = [-1.0] * n
+        pit = [False] * n
+        surf = [3] * n
+        pct[0] = self.pct
+        for i, f in cars.items():
+            pct[i] = f["pct"]
+            pit[i] = f["pit_until"] is not None
+            if f.get("stopped_until"):
+                surf[i] = 0
+        ev = getattr(self, "side_ev", None)
+        clr = 1
+        if ev is not None:
+            clr = ev["side"] if abs(getattr(self, "side_off", 99)) < self.CAR_L + 0.6 else 1
+        return {"clr": clr, "pct": pct, "pit": pit, "surface": surf, "my_idx": 0,
+                "track_m": self.TRACK_M, "driving": not getattr(self, "spectate", False)}
 
     def _sim_crash(self):
         """가짜 앞쪽 사고: 게임 시간 15~30분(약 2~4랩)에 한 번, 내 앞 700 m에 차 한 대가 20초 멈춤."""
