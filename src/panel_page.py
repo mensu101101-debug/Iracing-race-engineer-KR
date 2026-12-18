@@ -7,6 +7,10 @@ PAGE = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Race Engineer KR · 설정</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="shortcut icon" href="/favicon.ico">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0b0d10">
 <style>
 :root{
   --bg:#0b0d10; --side:#0f1216; --card:#151a20; --card2:#1a2028; --line:#242b35; --line2:#2e3743;
@@ -137,7 +141,7 @@ kbd{background:#202833;border:1px solid var(--line2);border-bottom-width:2px;bor
 <body>
 <aside class="side">
   <div class="brand">
-    <div class="logo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4.5-6"/></svg></div>
+    <img src="/icon.png" width="40" height="40" style="border-radius:11px;box-shadow:0 6px 22px rgba(255,117,0,.35);flex:none" alt="">
     <div><b>Race Engineer KR</b><small id="ver">설정</small></div>
   </div>
   <div class="grp">오버레이</div>

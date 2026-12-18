@@ -38,7 +38,7 @@ DEFAULTS = {
              "show_driving": True, "show_garage": True, "show_spectating": True, "show_disconnected": True,
              "content": _content(FUEL_ITEMS, FUEL_ON), "header_title": True, "header_session": True},
     "relative": {"scale": 100, "opacity": 88,
-                 "show_driving": True, "show_garage": False, "show_spectating": True, "show_disconnected": False,
+                 "show_driving": True, "show_garage": False, "show_spectating": True, "show_disconnected": True,
                  "ahead": 3, "behind": 3, "row_height": "normal", "row_lines": False, "column_names": False,
                  "highlight_me": True,
                  "content": _content(RELATIVE_ITEMS, RELATIVE_ON), "header_title": True, "header_session": True},

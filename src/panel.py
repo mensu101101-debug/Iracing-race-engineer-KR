@@ -555,6 +555,19 @@ class Panel:
                     if path in ("/", "/panel"):
                         from panel_page import PAGE
                         return self._send(200, PAGE.replace("__TOKEN__", panel.token), "text/html; charset=utf-8")
+                    if path in ("/icon.png", "/favicon.ico", "/favicon.png"):
+                        from paths import resource
+                        name = "assets/icon.ico" if path.endswith(".ico") else "assets/icon.png"
+                        try:
+                            data = resource(name).read_bytes()
+                        except OSError:
+                            return self._send(404, {"error": "no icon"})
+                        return self._send(200, data, "image/x-icon" if name.endswith(".ico") else "image/png")
+                    if path == "/manifest.webmanifest":
+                        return self._send(200, {"name": PANEL_TITLE, "short_name": "Race Engineer KR", "display": "standalone",
+                                                "background_color": "#0b0d10", "theme_color": "#ff7500",
+                                                "icons": [{"src": "/icon.png", "sizes": "256x256", "type": "image/png"}]},
+                                          "application/manifest+json")
                     if path == "/api/ping":
                         return self._send(200, {"app": APP_ID, "version": panel.version})
                     if path == "/api/state":

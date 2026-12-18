@@ -49,6 +49,7 @@ jobs:
           pyinstaller --noconfirm --onedir --console
           --name iRacing_Race_Engineer
           --version-file build/version_info.txt
+          --icon assets/icon.ico
           --paths src
           --add-data "config.example.json;."
           --add-data "assets;assets"

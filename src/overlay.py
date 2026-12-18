@@ -41,6 +41,12 @@ class Overlay:
         self.T = T = Themed(cfg)          # 색은 설정 창 '오버레이 색'에서 바꿈
         self.root = root = tk.Tk()
         root.title("iRacing Race Engineer KR")
+        try:
+            from paths import resource
+            self._icon = tk.PhotoImage(file=str(resource("assets/icon_64.png")))
+            root.iconphoto(True, self._icon)          # 모든 창 기본 아이콘
+        except Exception:
+            pass
         root.overrideredirect(True)
         root.attributes("-topmost", True)
         root.attributes("-alpha", cfg.get("overlay_alpha", 0.88))
