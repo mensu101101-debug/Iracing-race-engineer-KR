@@ -361,8 +361,10 @@ try:
                             if "detached" not in str(e) and "not attached" not in str(e):
                                 errors.append(f"{p}/{t} {kind}#{i}: {str(e)[:120]}")
                         pg.wait_for_timeout(120)
-                    if get("/api/state")[0] != 200:
-                        errors.append(f"'{p}' 탭 {t}의 {kind} 조작 뒤 프로그램 화면이 멈춤")
+                    sx = get("/api/state")
+                    if sx[0] != 200:
+                        sel_info = pg.evaluate("()=>[...document.querySelectorAll('#page select')].map(s=>s.value)")
+                        errors.append(f"'{p}' 탭 {t}의 {kind} 조작 뒤 프로그램 화면이 멈춤: {sx} · 선택 상자 값 {sel_info}")
                         raise RuntimeError("멈춤")
             if app.poll() is not None:
                 errors.append(f"{p} 화면 조작 뒤 프로그램 꺼짐")
@@ -403,6 +405,10 @@ if tb:
         bad("프로그램 기록에 오류:\n" + log[p:p + 900])
 else:
     ok("프로그램 기록에 Traceback 없음")
+print("---- 기록 중 [패널]/[진단]/[설정] 오류 ----")
+for line in log.splitlines():
+    if any(k in line for k in ("[패널]", "[진단]", "오류", "실패")) or line.startswith(("  File", "    ")):
+        print(line[:300])
 print("---- 기록 끝부분 ----")
 print(log[-2500:])
 print("=" * 60)
