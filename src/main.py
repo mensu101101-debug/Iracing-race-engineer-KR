@@ -29,6 +29,8 @@ def load_config():
         from paths import resource
         example = json.loads(resource("config.example.json").read_text(encoding="utf-8-sig"))
         for k, v in example.items():
+            if k in ("hotkeys_v051",):                  # '이미 바꿈' 표시는 채우면 안 됨 (단축키 이전이 안 됨)
+                continue
             cfg.setdefault(k, v)
     except Exception as e:
         print(f"[설정] 기본값을 못 읽음: {e}")

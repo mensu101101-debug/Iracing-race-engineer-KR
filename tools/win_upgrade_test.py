@@ -93,4 +93,9 @@ if log.exists():
     print(log.read_text(encoding="utf-8", errors="replace")[-1500:])
 p.kill()
 subprocess.run(["taskkill", "/IM", "msedge.exe", "/F"], capture_output=True)
-print("결과:", "성공" if ok and cfg.get("groq_api_key") == "gsk_keep_me_1234" else "실패")
+cfg2 = json.loads((app / "config.json").read_text(encoding="utf-8-sig"))
+print("새 버전 실행 후 단축키:", cfg2.get("hotkeys"), "v051:", cfg2.get("hotkeys_v051"))
+good = (ok and cfg2.get("groq_api_key") == "gsk_keep_me_1234" and cfg2.get("hotkeys", {}).get("ask") == "f5"
+        and "strategy_push" not in cfg2.get("hotkeys", {}))
+print("결과:", "성공" if good else "실패")
+sys.exit(0 if good else 1)
