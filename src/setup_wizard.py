@@ -1155,7 +1155,7 @@ class SetupWizard:
         ("voice_auto_pit", "피트 알림", "두 랩 뒤 박스 / 이번 랩 박스 / 박스 박스 박스 (피트 입구 직전)", False),
         ("voice_auto_low_fuel", "연료 부족 경고", "피트 계획 없이 연료가 1.5랩 아래로 떨어질 때", False),
         ("voice_auto_save_feedback", "세이브 목표 확인", "세이브 중 랩이 끝날 때마다 '목표보다 더 썼어' / '연료 좋아'", False),
-        ("voice_auto_incident_ahead", "앞쪽 사고 알림 (기본 켜짐)", "내 앞 1.2km 안에 멈춘 차 · 트랙 밖 차가 있으면 '500미터 앞에 사고 있어' · 옐로 플래그", True),
+        ("voice_auto_incident_ahead", "앞쪽 사고 알림 (기본 켜짐)", "내 앞 1.2km 안에 멈춘 차 · 트랙 밖 차가 있으면 '앞에 사고' · 옐로 플래그", True),
         ("voice_auto_incidents", "인시던트 알림 (기본 켜짐)", "인시던트가 늘면 '2개 늘었어, 지금 6개. 조심하자' · 한도가 가까우면 남은 개수", True),
         ("voice_auto_strategy_change", "전략 자동 변경 알림", "자동 추천 전략이 바뀔 때 '전략 변경: ...'", False),
         ("voice_team_orders", "팀 지시 (팀 모드)", "운전 중에 팀원이 전략을 바꾸면 '팀 지시, 이름. ...로 간다'", False),

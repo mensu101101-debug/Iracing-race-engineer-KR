@@ -353,7 +353,7 @@ class Engine:
             self.voice.say("전략 자동 추천으로 돌아갈게.")
         else:
             o = opts[key]
-            extra = f" 랩당 {o['saving_per_lap']:.2f}리터 아껴야 해." if o["saving_per_lap"] > 0 else ""
+            extra = f" 랩당 {o['saving_per_lap']:.2f}리터 아껴야 해." if o["saving_per_lap"] >= 0.005 else ""
             self.voice.say(f"{o['name']}로 간다.{extra}")
         return True
 

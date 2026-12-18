@@ -155,6 +155,10 @@ def clean_reply(text, max_sentences=2):
     parts = re.split(r"(?<=[.!?])\s+", t)
     if len(parts) > max_sentences:
         t = " ".join(parts[:max_sentences])
+    if len(t) > 200:                                    # 마침표 없이 길게 이어지는 대답도 무전에선 짧게
+        cut = t[:200]
+        sp = max(cut.rfind(" "), cut.rfind(","))
+        t = (cut[:sp] if sp > 80 else cut).rstrip(" ,") + "."
     return t
 
 

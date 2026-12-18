@@ -1,0 +1,359 @@
+# -*- coding: utf-8 -*-
+"""전체 기능 Windows 테스트 (가짜 레이스로 진짜 프로그램을 켜서)
+1) 설정 패널 API 전부: 설정 저장 · 키 저장(가림 표시) · 키 테스트 · 오버레이 4개 상태/설정 · 미리듣기 ·
+   마이크 · 용어 고치기 · 단축키 잡기 · 휠 · 가림막 · 모든 동작 버튼 · 토큰/호스트 보호
+2) 단축키 F6을 실제로 눌러서 오버레이가 켜짐 → 이동 → 꺼짐으로 바뀌는지
+3) 설정 창을 Edge로 열어 모든 메뉴 · 모든 탭 · 스위치 · 선택 상자를 눌러 보며 화면 오류(자바스크립트) 확인
+4) 프로그램 기록에 오류(Traceback)가 없는지
+문제가 있으면 마지막에 목록을 보여 주고 1로 끝남."""
+import ctypes
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+SRC = os.path.join(ROOT, "src")
+cfg = json.load(open(os.path.join(ROOT, "config.example.json"), encoding="utf-8"))
+cfg.update(setup_shown=True, check_updates=False)
+json.dump(cfg, open(os.path.join(SRC, "config.json"), "w", encoding="utf-8"), ensure_ascii=False)
+
+PROBLEMS = []
+
+
+def bad(msg):
+    PROBLEMS.append(msg)
+    print("  ❌", msg, flush=True)
+
+
+def ok(msg):
+    print("  ✅", msg, flush=True)
+
+
+app = subprocess.Popen([sys.executable, "-u", "main.py", "--sim", "--no-voice", "--no-ai", "--speed", "20"], cwd=SRC,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+BASE = "http://127.0.0.1:8793"
+for _ in range(80):
+    try:
+        urllib.request.urlopen(BASE + "/api/ping", timeout=1)
+        break
+    except Exception:
+        time.sleep(0.5)
+page = urllib.request.urlopen(BASE + "/panel").read().decode("utf-8")
+token = re.search(r'const TOKEN="([^"]+)"', page).group(1)
+
+
+def call(method, path, body=None, tok=True, host=None, raw=None, headers=None):
+    h = {"Content-Type": "application/json"}
+    if tok:
+        h["X-Panel-Token"] = token
+    if host:
+        h["Host"] = host
+    h.update(headers or {})
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    req = urllib.request.Request(BASE + path, data=data, headers=h, method=method)
+    try:
+        r = urllib.request.urlopen(req, timeout=20)
+        b = r.read()
+        return r.status, (json.loads(b) if r.headers.get_content_type().endswith("json") else b)
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read())
+        except Exception:
+            return e.code, None
+
+
+def post(path, body=None, **kw):
+    return call("POST", path, body or {}, **kw)
+
+
+def get(path, **kw):
+    return call("GET", path, **kw)
+
+
+def alive(where):
+    if app.poll() is not None:
+        bad(f"{where} 뒤에 프로그램이 꺼짐 (코드 {app.returncode})")
+        return False
+    return True
+
+
+print("== 1. 보호 (토큰 · 호스트)")
+for p in ("/api/settings", "/api/devices", "/api/wheel", "/api/transcripts"):
+    st, _ = get(p, tok=False)
+    (ok if st == 403 else bad)(f"토큰 없이 {p} → {st}")
+st, _ = post("/api/settings", {"tts_rate": 1}, tok=False)
+(ok if st == 403 else bad)(f"토큰 없이 설정 저장 → {st}")
+st, _ = get("/api/state", host="evil.example.com")
+(ok if st == 403 else bad)(f"다른 주소(Host)로 접근 → {st}")
+st, _ = post("/api/settings", raw=b"{not json")
+(ok if st == 400 else bad)(f"깨진 JSON → {st}")
+st, _ = post("/api/nothing")
+(ok if st == 404 else bad)(f"없는 주소 → {st}")
+for p, typ in (("/icon.png", bytes), ("/favicon.ico", bytes), ("/manifest.webmanifest", dict)):
+    st, b = get(p)
+    (ok if st == 200 and isinstance(b, typ) and b else bad)(f"{p} → {st}")
+
+print("== 2. 읽기 API")
+for p in ("/api/ping", "/api/state", "/api/settings", "/api/devices", "/api/edge_voices", "/api/mic_level",
+          "/api/transcripts", "/api/wheel"):
+    st, b = get(p)
+    (ok if st == 200 else bad)(f"GET {p} → {st}" + ("" if st == 200 else f" {b}"))
+st, S = get("/api/settings")
+values = S.get("values", {})
+print("  설정 항목 수:", len(values), "· 오버레이:", list((S.get("overlays") or {}).keys()))
+
+print("== 3. 설정 저장 (그대로 다시 저장 → 바꿔서 저장 → 디스크 확인)")
+plain = {k: v for k, v in values.items() if k not in ("hotkeys", "auto", "colors_now") and not isinstance(v, dict)}
+st, r = post("/api/settings", plain)
+(ok if st == 200 else bad)(f"전체 설정 다시 저장 → {st} {'' if st == 200 else r}")
+st, r = post("/api/settings", {"voice_auto_incident_ahead": False, "tts_rate": 5})
+disk = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8-sig"))
+(ok if st == 200 and disk.get("voice_auto_incident_ahead") is False else bad)(f"설정 하나 바꿔 저장 → 파일에 반영 {disk.get('voice_auto_incident_ahead')}")
+post("/api/settings", {"voice_auto_incident_ahead": True})
+st, r = post("/api/settings", {"hotkeys": dict(values.get("hotkeys") or {}, briefing="f13")})
+disk = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8-sig"))
+(ok if (disk.get("hotkeys") or {}).get("briefing") == "f13" else bad)(f"단축키 저장 → {disk.get('hotkeys')}")
+post("/api/settings", {"hotkeys": values.get("hotkeys")})
+st, r = post("/api/settings", {"auto": {"voice_auto_incidents": False}})
+(ok if st == 200 else bad)(f"자동 알림 묶음 저장 → {st}")
+post("/api/settings", {"auto": {"voice_auto_incidents": True}})
+st, r = post("/api/settings", {"definitely_not_a_setting": 1, "tts_rate": "이상한 값"})
+(ok if st in (200, 400) and alive("이상한 값") else bad)(f"이상한 값 저장 → {st}")
+alive("설정 저장")
+
+print("== 4. API 키 (저장해도 화면엔 가려서)")
+st, r = post("/api/keys", {"groq_api_key": "gsk_TEST_secret_abcd1234", "not_a_key": "x"})
+shown = json.dumps(r, ensure_ascii=False)
+(ok if st == 200 and "secret" not in shown and "1234" in shown else bad)(f"키 저장 → 화면엔 {r.get('keys', {}).get('groq_api_key')}")
+st, S2 = get("/api/settings")
+(ok if "gsk_TEST_secret" not in json.dumps(S2, ensure_ascii=False) else bad)("설정 읽기에 키 원문이 없음")
+(ok if "gsk_TEST_secret" not in urllib.request.urlopen(BASE + "/panel").read().decode() else bad)("패널 페이지에 키 원문이 없음")
+st, r = post("/api/test_key", {"key": "groq_api_key", "value": "gsk_wrong_key"})
+(ok if st == 200 and r.get("ok") is False else bad)(f"틀린 키 테스트 → {st} {r}")
+st, r = post("/api/test_key", {"key": "anthropic_api_key", "value": ""})
+(ok if st == 200 else bad)(f"빈 키 테스트 → {r}")
+post("/api/keys", {"groq_api_key": ""})
+alive("키")
+
+print("== 5. 오버레이 4개 상태 (켜짐 · 이동 · 꺼짐 · 돌리기 · 전체)")
+ids = ["fuel", "relative", "radio", "spotter"]
+for oid in ids:
+    for s in ("off", "move", "on"):
+        st, r = post("/api/overlay", {"id": oid, "action": "set", "state": s})
+        got = {o["id"]: o["state"] for o in (r or {}).get("overlays", [])}.get(oid)
+        if st != 200 or got != s:
+            bad(f"{oid} → {s} 했는데 {got} ({st})")
+    for _ in range(3):
+        post("/api/overlay", {"id": oid, "action": "cycle"})
+    ok(f"{oid}: 꺼짐/이동/켜짐/돌리기")
+st, r = post("/api/overlay", {"action": "cycle_all"})
+st, r = post("/api/overlay", {"action": "move_all"})
+st, r = post("/api/overlay", {"action": "move_all"})
+st, r = post("/api/overlay", {"id": "nope", "action": "set", "state": "on"})
+(ok if alive("없는 오버레이") else bad)(f"없는 오버레이 이름 → {st}")
+for oid in ids:
+    post("/api/overlay", {"id": oid, "action": "set", "state": "on"})
+
+print("== 6. 오버레이 설정 (모든 항목 · 범위 밖 값)")
+st, S = get("/api/settings")
+for oid in ids:
+    oc = (S.get("overlays") or {}).get(oid) or {}
+    vals = {k: v for k, v in oc.items() if k not in ("layout",)}
+    st, r = post("/api/overlay_cfg", {"id": oid, "values": vals})
+    (ok if st == 200 else bad)(f"{oid}: 지금 설정 그대로 저장 → {st} {'' if st == 200 else r}")
+    crazy = {k: (9999 if isinstance(v, (int, float)) and not isinstance(v, bool) else
+                 (not v if isinstance(v, bool) else v)) for k, v in vals.items()}
+    crazy.update(scale=50, opacity=-5, x=-99999, y=99999)
+    st, r = post("/api/overlay_cfg", {"id": oid, "values": crazy})
+    (ok if st == 200 and alive(f"{oid} 범위 밖 값") else bad)(f"{oid}: 범위 밖 값 → {st} {'' if st == 200 else r}")
+    st, r = post("/api/overlay_cfg", {"id": oid, "values": vals})
+    st, r = post("/api/overlay_cfg", {"id": oid, "values": {"x": 200, "y": 200, "scale": 1.0, "opacity": 90}})
+for style in ("bar", "radar", "bar", "radar"):
+    post("/api/overlay_cfg", {"id": "spotter", "values": {"style": style}})
+time.sleep(0.5)
+(ok if alive("스포터 모양 바꾸기") else bad)("스포터 바/레이더 여러 번 바꾸기")
+st, r = post("/api/overlay_cfg", {"id": "nope", "values": {}})
+(ok if st >= 400 else bad)(f"없는 오버레이 설정 → {st}")
+
+print("== 7. 소리 · 마이크 · 용어 · 목소리 목록")
+for body in ({}, {"tts_engine": "edge"}, {"tts_engine": "sapi"}, {"tts_rate": 10, "radio_effect": True}):
+    st, r = post("/api/preview", body)
+    (ok if st == 200 else bad)(f"미리듣기 {body} → {st}")
+for eng in ("edge", "sapi", "openai", "elevenlabs", "typecast", "gemini", "없는엔진"):
+    st, r = post("/api/tts_voices", {"engine": eng})
+    (ok if st in (200, 400) and alive("목소리 목록") else bad)(f"목소리 목록 {eng} → {st}")
+st, r = post("/api/mic_test", {})
+time.sleep(4)
+st, m = get("/api/mic_level")
+(ok if st == 200 and alive("마이크 테스트") else bad)(f"마이크 테스트 (CI엔 마이크 없음) → {m.get('msg') if isinstance(m, dict) else m}")
+st, r = post("/api/glossary_try", {"text": "피트 인 할까 박스 박스", "terms": ["피트인"], "fixes": {"박스 박스": "박스박스"}})
+(ok if st == 200 and "out" in r else bad)(f"용어 고치기 → {r}")
+st, r = post("/api/glossary_try", {"text": ""})
+(ok if st == 200 else bad)("빈 문장 용어 고치기")
+
+print("== 8. 단축키 잡기 (키를 실제로 눌러서)")
+import threading
+box = {}
+th = threading.Thread(target=lambda: box.update(r=post("/api/hotkey_capture")), daemon=True)
+th.start()
+time.sleep(1.5)
+KEYEVENTF_KEYUP = 2
+VK_F9 = 0x78
+ctypes.windll.user32.keybd_event(VK_F9, 0, 0, 0)
+time.sleep(0.05)
+ctypes.windll.user32.keybd_event(VK_F9, 0, KEYEVENTF_KEYUP, 0)
+th.join(15)
+print("  단축키 잡기 결과:", box.get("r"))
+r = (box.get("r") or (0, {}))[1] or {}
+(ok if "f9" in json.dumps(r).lower() else bad)(f"F9 눌러서 잡기 → {r}")
+
+print("== 9. 단축키 F6 실제로 눌러서 오버레이 전체 바꾸기")
+VK_F6 = 0x75
+
+
+def states():
+    return [o["state"] for o in get("/api/state")[1].get("overlays", [])]
+
+
+seen = [states()]
+for _ in range(3):
+    ctypes.windll.user32.keybd_event(VK_F6, 0, 0, 0)
+    time.sleep(0.05)
+    ctypes.windll.user32.keybd_event(VK_F6, 0, KEYEVENTF_KEYUP, 0)
+    time.sleep(1.2)
+    seen.append(states())
+print("  F6 누를 때마다:", seen)
+(ok if len({tuple(s) for s in seen}) >= 3 else bad)("F6으로 켜짐 → 이동 → 꺼짐이 바뀜")
+for oid in ids:
+    post("/api/overlay", {"id": oid, "action": "set", "state": "on"})
+
+print("== 10. 휠 · 가림막 · 그림 올리기")
+st, r = post("/api/wheel_capture", {"action": "ask"})
+(ok if st == 200 and alive("휠 잡기") else bad)(f"휠 잡기 (CI엔 휠 없음) → {r}")
+st, r = post("/api/wheel_clear", {"action": "ask"})
+(ok if st == 200 else bad)(f"휠 버튼 지우기 → {st}")
+png = urllib.request.urlopen(BASE + "/icon.png").read()
+st, r = post("/api/cover_image", raw=png, headers={"X-Filename": "test%20%EA%B7%B8%EB%A6%BC.png", "Content-Type": "image/png"})
+(ok if st == 200 else bad)(f"가림막 그림 올리기 → {st} {r}")
+st, r = post("/api/cover_image", raw=b"not an image", headers={"X-Filename": "bad.png"})
+(ok if st in (200, 400) and alive("이상한 그림") else bad)(f"그림 아닌 파일 → {st}")
+st, r = post("/api/cover_default")
+(ok if st == 200 else bad)("가림막 기본 그림으로")
+try:
+    c = urllib.request.urlopen("http://127.0.0.1:8790/cover", timeout=5)
+    (ok if c.status == 200 else bad)("OBS 가림막 주소 열림")
+except Exception as e:
+    bad(f"OBS 가림막 주소: {e}")
+
+print("== 11. 동작 버튼 전부")
+for name, args in (("cover_test", [2]), ("cover_toggle", []), ("cover_toggle", []), ("mute", []), ("mute", []),
+                   ("refresh", []), ("save_results", []), ("team", []), ("settings", []), ("없는동작", [])):
+    st, r = post("/api/action", {"name": name, "args": args})
+    want = 404 if name == "없는동작" else 200
+    time.sleep(0.8)
+    (ok if st == want and alive(name) else bad)(f"동작 {name} → {st}")
+
+print("== 12. 설정 창 화면 (Edge로 모든 메뉴 · 탭 · 스위치)")
+errors = []
+try:
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        br = pw.chromium.launch(channel="msedge", headless=True)
+        pg = br.new_page(viewport={"width": 1200, "height": 850})
+        pg.on("pageerror", lambda e: errors.append(f"페이지 오류: {e}"))
+        pg.on("console", lambda m: errors.append(f"콘솔 {m.type}: {m.text}") if m.type == "error" else None)
+        pg.on("dialog", lambda d: d.dismiss())
+        pg.on("response", lambda r: errors.append(f"서버 {r.status}: {r.url}") if r.status >= 500 else None)
+        pg.goto(BASE + "/panel")
+        pg.wait_for_timeout(2500)
+        navs = pg.eval_on_selector_all(".nav button[data-p]", "els=>els.map(e=>e.dataset.p)")
+        print("  메뉴:", navs)
+        clicked = 0
+        for p in navs:
+            pg.click(f'.nav button[data-p="{p}"]')
+            pg.wait_for_timeout(500)
+            tabn = pg.eval_on_selector_all(".tabs button", "els=>els.length")
+            for t in range(max(tabn, 1)):
+                if tabn:
+                    pg.locator(".tabs button").nth(t).click()
+                    pg.wait_for_timeout(400)
+                text = pg.inner_text("#page")
+                if not text.strip():
+                    errors.append(f"빈 화면: {p} 탭 {t}")
+                for kind in ("input[type=checkbox]", "select", "input[type=range]"):
+                    n = pg.locator(f"#page {kind}").count()
+                    for i in range(min(n, 12)):
+                        el = pg.locator(f"#page {kind}").nth(i)
+                        try:
+                            if kind == "select":
+                                pg.evaluate("""el=>{const o=el.value;if(el.options.length>1){el.selectedIndex=(el.selectedIndex+1)%el.options.length;
+                                    el.dispatchEvent(new Event('change',{bubbles:true}));}el.value=o;el.dispatchEvent(new Event('change',{bubbles:true}))}""",
+                                            el.element_handle())
+                            elif kind == "input[type=range]":
+                                pg.evaluate("el=>{el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}",
+                                            el.element_handle())
+                            else:
+                                pg.evaluate("el=>{el.click();el.click()}", el.element_handle())
+                            clicked += 1
+                        except Exception as e:
+                            if "detached" not in str(e) and "not attached" not in str(e):
+                                errors.append(f"{p}/{t} {kind}#{i}: {str(e)[:120]}")
+                        pg.wait_for_timeout(120)
+            if app.poll() is not None:
+                errors.append(f"{p} 화면 조작 뒤 프로그램 꺼짐")
+                break
+        print(f"  스위치 · 선택 · 슬라이더 {clicked}개 눌러 봄")
+        pg.screenshot(path="full_last.png")
+        br.close()
+except Exception as e:
+    errors.append(f"화면 테스트 실행 실패: {e}")
+for e in errors:
+    bad(e)
+if not errors:
+    ok("설정 창 모든 메뉴 · 탭 오류 없음")
+alive("설정 창 화면 테스트")
+
+print("== 13. 1분 동안 가짜 레이스 돌리며 상태 확인")
+for i in range(12):
+    time.sleep(5)
+    st, s = get("/api/state")
+    if st != 200 or not alive("가짜 레이스"):
+        bad(f"상태 읽기 실패 {st}")
+        break
+print("  마지막 상태:", {k: s.get(k) for k in ("connected", "track", "session")})
+
+print("== 14. 끝내기 버튼")
+post("/api/action", {"name": "quit"})
+for _ in range(15):
+    time.sleep(1)
+    if app.poll() is not None:
+        break
+(ok if app.poll() is not None else bad)("끝내기 버튼으로 프로그램이 꺼짐")
+if app.poll() is None:
+    app.kill()
+log = app.stdout.read()
+tb = [m.start() for m in re.finditer("Traceback", log)]
+if tb:
+    for p in tb[:5]:
+        bad("프로그램 기록에 오류:\n" + log[p:p + 900])
+else:
+    ok("프로그램 기록에 Traceback 없음")
+print("---- 기록 끝부분 ----")
+print(log[-2500:])
+print("=" * 60)
+if PROBLEMS:
+    print(f"문제 {len(PROBLEMS)}개:")
+    for p in PROBLEMS:
+        print(" -", p.splitlines()[0])
+    sys.exit(1)
+print("문제 없음")

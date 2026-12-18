@@ -104,8 +104,7 @@ class HazardWatch:
         if found:
             i, ahead_m, kind, c = found
             self.said[i] = now
-            dist = int(round(ahead_m / 100.0) * 100) or 100
-            out.append(f"{dist}미터 앞에 사고 있어.")          # 거리랑 사고만 짧게
+            out.append("앞에 사고.")                       # 아주 짧게 (거리는 말 안 함)
             self.yellow_at = None
         elif pending is not None and now - pending >= 3.0:
             self.yellow_at = None
