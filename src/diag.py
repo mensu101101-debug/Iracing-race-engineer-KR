@@ -100,6 +100,25 @@ def watch_ui(root, every_ms=100, limit_ms=400):
             pass
     root.after(every_ms, tick)
 
+    def stuck_watch():
+        """화면이 5초 넘게 완전히 멈추면 그때 무엇을 하고 있었는지(모든 스레드 위치)를 기록 → 원인 찾기용."""
+        import traceback
+        dumped = 0.0
+        while True:
+            time.sleep(1)
+            gap = time.perf_counter() - state["last"]
+            if gap > 5 and state["last"] != dumped:
+                dumped = state["last"]
+                names = {t.ident: t.name for t in threading.enumerate()}
+                lines = [f"화면이 {gap:.0f}초째 멈춤 — 스레드 위치:"]
+                for tid, frame in sys._current_frames().items():
+                    lines.append(f"--- {names.get(tid, tid)}")
+                    lines.extend(l.rstrip() for l in traceback.format_stack(frame)[-8:])
+                text = "\n".join(lines)
+                log(text)
+                print("[진단] " + text, flush=True)
+    threading.Thread(target=stuck_watch, daemon=True, name="stuck_watch").start()
+
 
 def open_file():
     log("진단 기록 열기")

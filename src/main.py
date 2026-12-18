@@ -43,6 +43,8 @@ REFRESH = [lambda: None]      # 화면 새로고침 (오버레이가 만들어�
 PANEL = [lambda: None]        # 설정 패널 열기
 MOVE = [lambda: None]         # 켜진 오버레이 전부 이동 모드 ↔ 켜짐
 CYCLE = [lambda: None]        # 오버레이 전부 켜짐 → 이동 모드 → 꺼짐 (F6)
+HK_DONE = [False]
+HK_LOCK = threading.Lock()
 
 DEFAULT_HOTKEYS = {"ask": "f5", "overlay_cycle": "f6", "briefing": "f14", "mute": "f17", "cover_toggle": "f18",
                    "refresh": "f19", "panel": "f20"}
@@ -146,6 +148,11 @@ def build_actions(engine, ai, voice):
 
 def setup_hotkeys(cfg, engine, ai, voice):
     """단축키 등록. 설정 창에서 바꾸면 다시 불려서 예전 키는 지우고 새로 등록."""
+    with HK_LOCK:
+        _setup_hotkeys(cfg, engine, ai, voice)
+
+
+def _setup_hotkeys(cfg, engine, ai, voice):
     try:
         import keyboard
     except Exception as e:
@@ -165,6 +172,7 @@ def setup_hotkeys(cfg, engine, ai, voice):
                                                                threading.Thread(target=f, daemon=True).start()))
             except Exception as e:
                 print(f"[단축키] '{key}' 등록 실패: {e}")
+    HK_DONE[0] = True
     print("[단축키] " + ", ".join(f"{k}={v}" for k, v in hk.items()))
 
 
@@ -306,7 +314,10 @@ def main():
         cfg.update(new)                       # 엔진·음성·AI가 모두 같은 cfg를 보고 있음
         if "show_console" in new:
             show_console(bool(new["show_console"]))
-        setup_hotkeys(cfg, engine, ai, voice)
+        if "hotkeys" in new or not HK_DONE[0]:
+            # 키보드 후킹 라이브러리는 화면(Tk) 스레드에서 부르지 않음 → 혹시 걸려도 설정 창 · 오버레이는 안 멈춤
+            threading.Thread(target=lambda: setup_hotkeys(cfg, engine, ai, voice), daemon=True,
+                             name="hotkeys").start()
         try:
             ov.apply_theme()                  # 오버레이 색 바로 반영
         except Exception as e:

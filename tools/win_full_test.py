@@ -212,10 +212,16 @@ th = threading.Thread(target=lambda: box.update(r=post("/api/hotkey_capture")), 
 th.start()
 time.sleep(1.5)
 KEYEVENTF_KEYUP = 2
+
+
+def press(vk):
+    """진짜 키보드처럼 스캔 코드까지 넣어서 누름."""
+    sc = ctypes.windll.user32.MapVirtualKeyW(vk, 0)
+    ctypes.windll.user32.keybd_event(vk, sc, 0, 0)
+    time.sleep(0.05)
+    ctypes.windll.user32.keybd_event(vk, sc, KEYEVENTF_KEYUP, 0)
 VK_F9 = 0x78
-ctypes.windll.user32.keybd_event(VK_F9, 0, 0, 0)
-time.sleep(0.05)
-ctypes.windll.user32.keybd_event(VK_F9, 0, KEYEVENTF_KEYUP, 0)
+press(VK_F9)
 th.join(15)
 print("  단축키 잡기 결과:", box.get("r"))
 r = (box.get("r") or (0, {}))[1] or {}
@@ -231,9 +237,7 @@ def states():
 
 seen = [states()]
 for _ in range(3):
-    ctypes.windll.user32.keybd_event(VK_F6, 0, 0, 0)
-    time.sleep(0.05)
-    ctypes.windll.user32.keybd_event(VK_F6, 0, KEYEVENTF_KEYUP, 0)
+    press(VK_F6)
     time.sleep(1.2)
     seen.append(states())
 print("  F6 누를 때마다:", seen)
@@ -248,6 +252,26 @@ if len({tuple(x) for x in seen}) < 3:
     except Exception as e:
         print("  keyboard 모듈:", e)
 (ok if len({tuple(s) for s in seen}) >= 3 else bad)("F6으로 켜짐 → 이동 → 꺼짐이 바뀜")
+for oid in ids:
+    post("/api/overlay", {"id": oid, "action": "set", "state": "on"})
+print("  단축키를 눌러 본 뒤 설정 저장 → 화면 · 단축키 그대로인지")
+for i in range(5):
+    st, r = post("/api/settings", {"hotkeys": dict(values.get("hotkeys") or {}, briefing=("f13" if i % 2 else "f14"))})
+    if st != 200 or get("/api/state")[0] != 200:
+        bad(f"키 누른 뒤 설정 저장 {i}번째에 멈춤 ({st})")
+        break
+    press(VK_F6)
+    time.sleep(0.6)
+press(VK_F6)
+time.sleep(1.0)
+after = states()
+print("  저장 뒤 F6:", after)
+for oid in ids:
+    post("/api/overlay", {"id": oid, "action": "set", "state": "on"})
+before = states()
+press(VK_F6)
+time.sleep(1.2)
+(ok if states() != before else bad)(f"설정 저장을 여러 번 한 뒤에도 F6 동작 ({before} → {states()})")
 for oid in ids:
     post("/api/overlay", {"id": oid, "action": "set", "state": "on"})
 

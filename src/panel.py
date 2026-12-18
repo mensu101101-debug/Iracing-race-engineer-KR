@@ -364,10 +364,12 @@ class Panel:
                     clean[k] = int(float(clean[k]))
                 except (TypeError, ValueError):
                     clean.pop(k)
-        if "output_gain" in clean:
-            clean["output_gain"] = max(0.2, min(2.0, float(clean["output_gain"])))
-        if "mic_silence_seconds" in clean:
-            clean["mic_silence_seconds"] = max(0.4, min(2.0, float(clean["mic_silence_seconds"])))
+        for k, lo, hi in (("output_gain", 0.2, 2.0), ("mic_silence_seconds", 0.4, 2.0)):
+            if k in clean:
+                try:
+                    clean[k] = max(lo, min(hi, float(clean[k])))
+                except (TypeError, ValueError):
+                    clean.pop(k)
         if "auto" in (values or {}) and isinstance(values["auto"], dict):     # 자동 알림 묶음
             clean.update({k: bool(v) for k, v in values["auto"].items() if k in auto_keys})
         if "hotkeys" in clean:
