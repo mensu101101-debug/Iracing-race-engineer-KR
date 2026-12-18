@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
@@ -35,6 +36,66 @@ CYCLE = [lambda: None]        # 오버레이 전부 켜짐 → 이동 모드 →
 
 DEFAULT_HOTKEYS = {"ask": "f5", "overlay_cycle": "f6", "briefing": "f14", "mute": "f17", "cover_toggle": "f18",
                    "refresh": "f19", "panel": "f20"}
+
+
+class _Tee:
+    """콘솔에 찍는 글을 data/console_log.txt에도 남김 (콘솔 창을 숨겨도 기록은 남게)."""
+
+    def __init__(self, stream, f):
+        self.stream, self.f = stream, f
+
+    def write(self, s):
+        try:
+            if self.stream:
+                self.stream.write(s)
+        except Exception:
+            pass
+        try:
+            self.f.write(s)
+            self.f.flush()
+        except Exception:
+            pass
+
+    def flush(self):
+        try:
+            if self.stream:
+                self.stream.flush()
+        except Exception:
+            pass
+
+    def reconfigure(self, **kw):
+        try:
+            self.stream.reconfigure(**kw)
+        except Exception:
+            pass
+
+
+def start_console_log():
+    try:
+        from paths import DATA_DIR
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        p = DATA_DIR / "console_log.txt"
+        if p.exists() and p.stat().st_size > 2_000_000:
+            p.replace(DATA_DIR / "console_log_old.txt")
+        f = open(p, "a", encoding="utf-8", errors="replace")
+        f.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} =====\n")
+        sys.stdout = _Tee(sys.stdout, f)
+        sys.stderr = _Tee(sys.stderr, f)
+    except Exception as e:
+        print(f"[기록] 콘솔 기록 실패: {e}")
+
+
+def show_console(show):
+    """검은 콘솔 창 보이기/숨기기 (Windows). 설정 패널이 본체라 기본은 숨김."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        h = ctypes.windll.kernel32.GetConsoleWindow()
+        if h:
+            ctypes.windll.user32.ShowWindow(h, 5 if show else 0)
+    except Exception:
+        pass
 
 
 def migrate_hotkeys(cfg):
@@ -132,6 +193,7 @@ def main():
         return
 
     cfg = migrate_hotkeys(load_config())
+    start_console_log()
     # 이미 켜져 있으면: 그 프로그램의 설정 패널만 열고 끝 (팀 테스트로 한 PC에 두 개 띄울 때는 빼고)
     if not args.team_port:
         import panel as panel_mod
@@ -231,6 +293,8 @@ def main():
     def apply_settings(new):
         """설정 창에서 저장 → 실행 중인 프로그램에 바로 반영 (음성·장치는 다음 말부터, 단축키·AI 키는 즉시)."""
         cfg.update(new)                       # 엔진·음성·AI가 모두 같은 cfg를 보고 있음
+        if "show_console" in new:
+            show_console(bool(new["show_console"]))
         setup_hotkeys(cfg, engine, ai, voice)
         try:
             ov.apply_theme()                  # 오버레이 색 바로 반영
@@ -321,23 +385,30 @@ def main():
         "check_update": lambda: check_update(manual=True),
         "diag": diag.open_file,
         "refresh": refresh_all,
-        "quit": lambda: ov.root.after(300, lambda: os._exit(0)),
+        "quit": lambda: ov.root.after(300, quit_all),
     }
     def cover_test(seconds=5):
         engine.cover_force = True
         ov.root.after(seconds * 1000, lambda: setattr(engine, "cover_force", None))
     panel_actions["cover_test"] = cover_test
+    def quit_all():
+        """프로그램 끝: 설정 패널 창 · 오버레이 · 콘솔 모두."""
+        try:
+            panel.close_window()
+        except Exception:
+            pass
+        os._exit(0)
     panel = panel_mod.Panel(cfg, ov, engine, voice, panel_actions, VERSION, update_config, _DD,
                             hooks={"apply_settings": apply_settings, "get_wheel": get_wheel,
-                                   "session_classes": session_classes})
+                                   "session_classes": session_classes, "quit": quit_all})
+    ov.on_quit = quit_all
     if panel.start():
         PANEL[0] = panel.open
         ov.on_panel = panel.open
         from setup_wizard import has_any_key
-        if not has_any_key(cfg):
-            ov.root.after(800, lambda: panel.open("ai"))          # 처음: AI 키 화면부터
-        elif cfg.get("panel_on_start", True):
-            ov.root.after(800, panel.open)
+        # 설정 패널이 프로그램 본체 창: 항상 열림. 닫으면 프로그램도 끝 (iOverlay처럼)
+        ov.root.after(800, lambda: panel.open(None if has_any_key(cfg) else "ai"))
+        show_console(bool(cfg.get("show_console", False)))
     MOVE[0] = lambda: ov.root.after(0, ov.modes.move_all)
     CYCLE[0] = lambda: ov.root.after(0, ov.modes.cycle_all)
     diag.screen_info(ov.root)

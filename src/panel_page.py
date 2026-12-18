@@ -130,6 +130,8 @@ kbd{background:#202833;border:1px solid var(--line2);border-bottom-width:2px;bor
 .offline.show{display:grid}.offline div{background:var(--card);border:1px solid var(--line2);border-radius:16px;padding:26px 30px;text-align:center;max-width:420px}
 .offline p{color:var(--muted);line-height:1.6}
 .hidden{display:none!important}
+.closebar{position:fixed;right:18px;bottom:14px;font-size:11.5px;color:var(--dim);background:rgba(15,18,22,.85);border:1px solid var(--line);
+  padding:6px 10px;border-radius:9px}
 </style>
 </head>
 <body>
@@ -152,6 +154,7 @@ kbd{background:#202833;border:1px solid var(--line2);border-bottom-width:2px;bor
 </div></main>
 <div class="toast" id="toast"></div>
 <div class="offline" id="offline"><div><b>프로그램이 꺼져 있어요</b><p>iRacing Race Engineer KR을 다시 실행하면 자동으로 연결돼요.<br>이 창은 닫아도 돼요.</p></div></div>
+<div class="closebar" id="closebar">이 창을 닫으면 <b>오버레이와 엔지니어도 같이 꺼져요.</b> 레이스 중에는 최소화해 두세요.</div>
 
 <script>
 const TOKEN="__TOKEN__";
@@ -460,10 +463,10 @@ function pgTools(page){
   const T=[["team","팀 모드","방 만들기 · 참가 (Radmin · Hamachi)"],["save_results","레이스 결과 저장","평균 랩타임 포함"],["cover_toggle","가림막 켜기/끄기","OBS 가림막을 지금 바로"],
     ["mute","음성 끄기/켜기","엔지니어 목소리"],["refresh","화면 새로고침","창이 비어 보이거나 깨져 보일 때"],["check_update","업데이트 확인","새 버전이 있으면 알려 줘요"],
     ["diag","진단 기록 열기","느리거나 화면이 이상할 때"],["settings","예전 설정 창","혹시 필요할 때만"],["quit","프로그램 종료","오버레이와 엔지니어를 모두 끔"]];
-  page.appendChild(h("div",{class:"tiles"},...T.map(([a,n,d])=>h("button",{class:"tile"+(a==="quit"?" danger":""),onclick:()=>{if(a==="quit"&&!confirm("프로그램을 종료할까요?"))return;act(a,[],a==="quit"?"종료했어요":"실행했어요")}},h("b",{},n),h("span",{},d)))));
+  page.appendChild(h("div",{class:"tiles"},...T.map(([a,n,d])=>h("button",{class:"tile"+(a==="quit"?" danger":""),onclick:()=>{if(a==="quit"){if(!confirm("프로그램을 종료할까요? (오버레이 · 엔지니어 · 이 창 모두 꺼져요)"))return;QUITTING=true}act(a,[],a==="quit"?"종료했어요":"실행했어요")}},h("b",{},n),h("span",{},d)))));
   const v=SET.values;
-  page.appendChild(panel(item("프로그램을 켤 때 이 패널 열기","끄면 단축키(F20)나 프로그램을 한 번 더 실행해서 열어요",sw(v.panel_on_start!==false,x=>saveSet({panel_on_start:x}))),
-    item("켤 때 업데이트 확인","",sw(v.check_updates!==false,x=>saveSet({check_updates:x})))));
+  page.appendChild(panel(item("켤 때 업데이트 확인","",sw(v.check_updates!==false,x=>saveSet({check_updates:x}))),
+    item("콘솔 창 (검은 창) 보이기","문제 확인할 때만 켜세요. 꺼져 있어도 기록은 data\\console_log.txt에 남아요",sw(!!v.show_console,x=>saveSet({show_console:x})))));
 }
 function pgRefresh(){render()}
 
@@ -489,6 +492,10 @@ async function poll(){
   }catch(e){$("#offline").classList.add("show")}
 }
 poll(); setInterval(poll,1000);
+/* 이 창이 프로그램 본체: 닫을 때 한 번 더 물어보고, 닫으면 프로그램(오버레이 · 엔지니어)도 같이 끝남 */
+let QUITTING=false;
+window.addEventListener("beforeunload",e=>{if(QUITTING||$("#offline").classList.contains("show"))return;e.preventDefault();e.returnValue="설정 창을 닫으면 오버레이와 엔지니어도 같이 꺼져요."});
+window.addEventListener("pagehide",()=>{if(!QUITTING)navigator.sendBeacon("/api/closing?t="+TOKEN)});
 </script>
 </body>
 </html>

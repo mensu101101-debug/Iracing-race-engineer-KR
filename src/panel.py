@@ -37,7 +37,7 @@ SETTINGS_KEYS = {
     "glossary_terms", "glossary_fixes", "glossary_fuzzy",
     "colors", "class_colors", "other_class_text", "sr_colors",
     "cover_mode", "cover_size", "cover_x", "cover_y", "cover_bg", "cover_bg_color", "cover_bg_opacity",
-    "hotkeys", "voice_auto_briefing_s", "panel_on_start", "check_updates",
+    "hotkeys", "voice_auto_briefing_s", "panel_on_start", "check_updates", "show_console",
 }
 SAMPLE = "이번 랩 박스, 박스. 연료 사십오 리터 넣을 거야. 앞차랑 일 점 이 초."
 
@@ -56,19 +56,48 @@ def edge_path():
     return None
 
 
+PANEL_TITLE = "Race Engineer KR · 설정"
+
+
 def open_app_window(url, data_dir):
-    """주소창 없는 앱 창으로 열기. 안 되면 기본 브라우저."""
+    """주소창 없는 앱 창으로 열기 → 띄운 프로세스(없으면 None). 안 되면 기본 브라우저."""
     exe = edge_path()
     if exe:
         try:
             prof = os.path.join(str(data_dir), "panel_browser")
-            subprocess.Popen([exe, f"--app={url}", "--window-size=1240,860", f"--user-data-dir={prof}",
-                              "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"],
-                             close_fds=True)
-            return True
+            return subprocess.Popen([exe, f"--app={url}", "--window-size=1240,860", f"--user-data-dir={prof}",
+                                     "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"],
+                                    close_fds=True)
         except Exception as e:
             print(f"[패널] 앱 창 열기 실패 → 브라우저로: {e}")
     webbrowser.open(url)
+    return None
+
+
+def focus_existing_window():
+    """이미 떠 있는 설정 패널 창을 앞으로 (Windows). 찾으면 True."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    import ctypes.wintypes as wt
+    u = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+    def cb(h, _):
+        if u.IsWindowVisible(h):
+            buf = ctypes.create_unicode_buffer(256)
+            u.GetWindowTextW(h, buf, 256)
+            if buf.value.startswith(PANEL_TITLE):
+                found.append(h)
+                return False
+        return True
+    u.EnumWindows(cb, 0)
+    if not found:
+        return False
+    h = found[0]
+    u.ShowWindow(h, 9)                   # 최소화돼 있으면 되살림
+    u.SetForegroundWindow(h)
     return True
 
 
@@ -78,7 +107,9 @@ def try_existing(port, data_dir):
     try:
         r = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=0.6)
         if json.loads(r.read().decode("utf-8")).get("app") == APP_ID:
-            open_app_window(f"http://127.0.0.1:{port}/panel", data_dir)
+            if not focus_existing_window():
+                urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api/reopen", data=b"{}",
+                                                              method="POST"), timeout=2)
             return True
     except Exception:
         pass
@@ -135,13 +166,59 @@ class Panel:
         self.httpd = None
         self._edge_voices = None
         self._mic = {"running": False, "level": 0, "done": True, "ok": None, "msg": ""}
+        # 설정 패널 = 프로그램 본체 창: 패널을 닫으면 프로그램도 끝 (iOverlay처럼)
+        self.proc = None
+        self.proc_started = 0.0
+        self.last_seen = 0.0
+        self.closing_at = None
+        threading.Thread(target=self._watch_window, daemon=True).start()
 
     @property
     def url(self):
         return f"http://127.0.0.1:{self.port}/panel"
 
     def open(self, page=None):
-        open_app_window(self.url + (f"#{page}" if page else ""), self.data_dir)
+        """패널 열기. 이미 떠 있으면 앞으로 가져옴."""
+        if self.proc is not None and self.proc.poll() is None and focus_existing_window():
+            return
+        if focus_existing_window():
+            return
+        p = open_app_window(self.url + (f"#{page}" if page else ""), self.data_dir)
+        if p is not None:
+            self.proc, self.proc_started = p, time.time()
+
+    def close_window(self):
+        """프로그램을 끝낼 때 패널 창도 닫음."""
+        try:
+            if self.proc is not None and self.proc.poll() is None:
+                self.proc.terminate()
+        except Exception:
+            pass
+
+    def _closed(self, why):
+        print(f"[패널] 설정 창이 닫혀서 프로그램을 끝내요 ({why})")
+        fn = self.hooks.get("quit")
+        if fn:
+            fn()
+
+    def _watch_window(self):
+        """패널 창(Edge 앱 창)이 닫히면 프로그램도 끝냄.
+        - 띄운 Edge 프로세스가 끝나면 (3초 안에 바로 끝나면 이미 떠 있던 창에 넘긴 것이라 무시)
+        - 또는 창이 닫힐 때 보내는 신호를 받고 3초 안에 다시 연결이 없으면 (새로고침은 바로 다시 연결됨)"""
+        while True:
+            time.sleep(1)
+            try:
+                p = self.proc
+                if p is not None and p.poll() is not None:
+                    self.proc = None
+                    if time.time() - self.proc_started > 3:
+                        self._closed("창 닫힘")
+                        return
+                if self.closing_at and time.time() - self.closing_at > 3 and self.last_seen < self.closing_at:
+                    self._closed("창 닫힘 신호")
+                    return
+            except Exception as e:
+                print(f"[패널] 창 감시: {e}")
 
     # ------------------------------------------------------------ 저장 · 적용
     def _save_apply(self, values):
@@ -481,6 +558,7 @@ class Panel:
                     if path == "/api/ping":
                         return self._send(200, {"app": APP_ID, "version": panel.version})
                     if path == "/api/state":
+                        panel.last_seen = time.time()
                         return self._send(200, panel.state())
                     # 아래는 설정 값이 담겨서 토큰 필요
                     if not self._authed():
@@ -503,9 +581,15 @@ class Panel:
                 return self._send(404, {"error": "not found"})
 
             def do_POST(self):
+                path = self.path.split("?")[0]
+                if path == "/api/closing" and self._host_ok() and ("t=" + panel.token) in self.path:
+                    panel.closing_at = time.time()          # 창이 닫히는 중 (새로고침이면 곧 다시 연결)
+                    return self._send(200, {"ok": True})
+                if path == "/api/reopen" and self._host_ok():
+                    panel.ui.call(panel.open)                 # 프로그램을 한 번 더 실행 → 패널 다시 열기
+                    return self._send(200, {"ok": True})
                 if not self._authed():
                     return self._send(403, {"error": "token"})
-                path = self.path.split("?")[0]
                 n = int(self.headers.get("Content-Length") or 0)
                 if n > 30 * 1024 * 1024:
                     return self._send(413, {"error": "too large"})
