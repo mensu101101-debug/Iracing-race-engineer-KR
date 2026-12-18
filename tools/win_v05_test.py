@@ -117,9 +117,21 @@ if edge:
         im.resize((im.width * 3 // 4, im.height * 3 // 4)).save(buf, "JPEG", quality=60)
         print("IMG-BEGIN panel " + base64.b64encode(buf.getvalue()).decode() + " IMG-END", flush=True)
 print("edge:", edge)
-post("/api/action", {"name": "quit"})
-time.sleep(1)
-app.kill()
+# 설정 창(Edge 앱 창)을 닫으면 앱 전체가 꺼지는지
+subprocess.run(["taskkill", "/IM", "msedge.exe", "/F"], capture_output=True)
+gone = None
+for i in range(20):
+    time.sleep(1)
+    if app.poll() is not None:
+        gone = i + 1
+        break
+print("설정 창 닫은 뒤 앱 종료:", f"{gone}초 만에 꺼짐" if gone else "안 꺼짐 (실패)")
+if gone is None:
+    post("/api/action", {"name": "quit"})
+    time.sleep(1)
+    app.kill()
 log = app.stdout.read()
 print("---- app log ----")
 print(log[-3000:])
+if gone is None:
+    sys.exit(1)
