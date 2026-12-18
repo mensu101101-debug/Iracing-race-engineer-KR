@@ -104,11 +104,8 @@ class HazardWatch:
         if found:
             i, ahead_m, kind, c = found
             self.said[i] = now
-            num = ((meta.get("drivers") or {}).get(i) or {}).get("car_number")
-            who = f"{num}번" if num else "차 한 대"
             dist = int(round(ahead_m / 100.0) * 100) or 100
-            head = "바로 앞 사고!" if ahead_m < 300 else "앞에 사고!"
-            out.append(("옐로! " if yellow else "") + f"{head} {dist}미터, {who} {kind}.")
+            out.append(f"{dist}미터 앞에 사고 있어.")          # 거리랑 사고만 짧게
             self.yellow_at = None
         elif pending is not None and now - pending >= 3.0:
             self.yellow_at = None
@@ -138,22 +135,14 @@ def damage_info(s):
 
 
 def damage_say(d, pace=None):
-    """'데미지 어때?' 대답 (짧게)."""
-    parts = []
+    """'데미지 어때?' 대답: '필수 수리 35초, 선택 수리 80초야.' (엔진 경고는 말 안 함)"""
     if d.get("meatball_flag"):
-        parts.append("미트볼 깃발이야, 수리하러 들어와야 해.")
-    elif d.get("mandatory_repair"):
-        t = f" {d['repair_left_s']}초" if d.get("repair_left_s") else ""
-        parts.append(f"필수 수리{t} 있어.")
+        return "미트볼 깃발이야, 수리하러 들어와야 해."
+    parts = []
+    if d.get("mandatory_repair"):
+        parts.append(f"필수 수리 {d['repair_left_s']}초" if d.get("repair_left_s") else "필수 수리 있음")
     if d.get("optional_repair"):
-        t = f" {d['optional_repair_left_s']}초" if d.get("optional_repair_left_s") else ""
-        parts.append(f"선택 수리{t} 가능해.")
-    if d.get("engine_warnings"):
-        parts.append(" · ".join(d["engine_warnings"]) + " 경고 떠 있어.")
-    if pace:
-        parts.append(pace)
-    if not parts:
-        parts.append("큰 데미지 신호는 없어." + (" 페이스도 괜찮아." if pace is None else ""))
-    if (d.get("mandatory_repair") or d.get("optional_repair")) and d.get("fast_repairs_left"):
-        parts.append(f"패스트 리페어 {d['fast_repairs_left']}개 남았어.")
-    return " ".join(parts[:3])
+        parts.append(f"선택 수리 {d['optional_repair_left_s']}초" if d.get("optional_repair_left_s") else "선택 수리 있음")
+    if parts:
+        return ", ".join(parts) + "야." + (f" {pace}" if pace else "")
+    return "큰 데미지 없어." + (f" {pace}" if pace else "")
