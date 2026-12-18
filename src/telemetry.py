@@ -428,10 +428,10 @@ class SimReader:
         }
 
     def _sim_crash(self):
-        """가짜 앞쪽 사고: 게임 시간 2분마다 내 앞 300~900 m의 차 한 대가 20초 멈춤."""
-        if self.sim_t < getattr(self, "next_crash", 120):
+        """가짜 앞쪽 사고: 게임 시간 15~30분(약 2~4랩)에 한 번, 내 앞 700 m에 차 한 대가 20초 멈춤."""
+        if self.sim_t < getattr(self, "next_crash", 600):
             return
-        self.next_crash = self.sim_t + 120
+        self.next_crash = self.sim_t + random.uniform(900, 1800)
         free = [f for f in self.field if f["pit_until"] is None and not f.get("stopped_until")]
         if free:                                   # 트랙이 길어 차가 드물어서, 한 대를 내 앞 700 m에 세움 (테스트용)
             f = random.choice(free)
@@ -439,9 +439,9 @@ class SimReader:
             f["stopped_until"] = self.sim_t + 20
 
     def _sim_incidents(self, dt):
-        """가짜 인시던트: 평균 4분(게임 시간)에 한 번 1x·2x·4x."""
+        """가짜 인시던트: 평균 20분(게임 시간, 약 2랩 반)에 한 번 1x·2x·4x."""
         self.inc = getattr(self, "inc", 0)
-        if random.random() < dt / 240:
+        if random.random() < dt / 1200:
             self.inc += random.choice([1, 1, 2, 4])
         return self.inc
 
