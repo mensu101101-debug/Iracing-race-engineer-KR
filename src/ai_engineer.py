@@ -421,7 +421,8 @@ class AIEngineer:
 
     def start_voice_input(self):
         if self.recorder is None:
-            self.recorder = Recorder(self.cfg["mic_silence_seconds"], self.cfg["mic_max_seconds"], cfg=self.cfg)
+            self.recorder = Recorder(self.cfg.get("mic_silence_seconds", 0.8), self.cfg.get("mic_max_seconds", 12),
+                                     cfg=self.cfg)
             self.stt = SpeechToText(self.cfg)
 
     # Stream Deck 질문 버튼

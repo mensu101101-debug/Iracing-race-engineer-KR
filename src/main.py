@@ -24,6 +24,14 @@ from voice import Voice            # noqa: E402
 
 def load_config():
     cfg = json.loads(ensure_config().read_text(encoding="utf-8-sig"))
+    # 예전 버전에서 만든 config.json에는 새로 생긴 설정이 없을 수 있음 → 기본값으로 채움 (파일은 안 바꿈)
+    try:
+        from paths import resource
+        example = json.loads(resource("config.example.json").read_text(encoding="utf-8-sig"))
+        for k, v in example.items():
+            cfg.setdefault(k, v)
+    except Exception as e:
+        print(f"[설정] 기본값을 못 읽음: {e}")
     if not cfg.get("anthropic_api_key"):
         cfg["anthropic_api_key"] = os.environ.get("ANTHROPIC_API_KEY", "")
     return cfg
