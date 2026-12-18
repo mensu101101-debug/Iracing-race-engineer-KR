@@ -115,6 +115,7 @@ class Engine:
         if not self._was_driving:
             self._was_driving = True
             self._take_over_from_team()
+        self._hazard_callout(s, meta)
         saving = bool(self.result.get("ok") and self.result["plan"]["saving_per_lap"] > 0)
         finished = self.fuel.update(s, saving)
         live = None
@@ -230,6 +231,32 @@ class Engine:
                 if self._fuel_ok_counter % 3 == 1:
                     self.voice.say(f"연료 좋아. 지난 랩 {used:.2f}리터, 목표 {target:.2f}.")
 
+    def _hazard_callout(self, s, meta):
+        """앞쪽 사고 (멈춘 차·트랙 밖 차·옐로 플래그)를 바로 알려 줌. 설정에서 끌 수 있음."""
+        if not hasattr(self, "hazard"):
+            from hazard import HazardWatch
+            self.hazard = HazardWatch()
+        try:
+            msgs = self.hazard.check(s, meta, meta.get("player_idx"))
+        except Exception as e:
+            print(f"[사고 감지] {e}")
+            return
+        if msgs and self.cfg.get("voice_auto_incident_ahead", True):
+            for m in msgs:
+                self.voice.say(m, urgent=True)
+
+    def damage_report(self, s=None):
+        """데미지 정보 + 페이스가 얼마나 떨어졌는지."""
+        from hazard import damage_info
+        s = s or self.state or {}
+        d = damage_info(s)
+        last = s.get("lap_last_time")
+        avg = self.fuel.lap_time_avg()
+        d["pace_note"] = None
+        if last and avg and last > 0 and last - avg > 1.0:
+            d["pace_note"] = f"지난 랩이 평균보다 {last - avg:.1f}초 느려."
+        return d
+
     INC_SETTLE_S = 2.5          # 인시던트가 연달아 붙는 경우(1x → 2x → 4x) 다 붙은 뒤 한 번만 말함
 
     def _incident_callout(self, s):
@@ -250,7 +277,17 @@ class Engine:
         add, self._inc_said = n - self._inc_said, n
         if not self.cfg.get("voice_auto_incidents", True):
             return
-        self.voice.say(incident_message(add, n, s.get("team_incidents"), self.meta or {}))
+        msg = incident_message(add, n, s.get("team_incidents"), self.meta or {})
+        try:
+            from hazard import damage_info
+            d = damage_info(s)
+            if d["mandatory_repair"]:
+                msg += " 필수 수리 떴어."
+            elif d["optional_repair"]:
+                msg += " 데미지 있어."
+        except Exception:
+            pass
+        self.voice.say(msg)
 
     def _auto_briefing(self):
         """정기 브리핑: 설정한 초마다 브리핑 (0이면 끔)."""
@@ -407,6 +444,7 @@ class Engine:
             "position": s.get("position"), "class_position": s.get("class_position"),
             "time_remain_min": round((s.get("time_remain") or 0) / 60, 1),
             "fuel_l": round(s["fuel"], 2) if s.get("fuel") is not None else None,
+            "damage": self.damage_report(s) if v["source"] == "local" else None,
             "incidents": {"mine": s.get("incidents"), "team": s.get("team_incidents") if meta.get("team_racing") else None,
                           "limit": meta.get("incident_limit")},
             "live_gaps": self._live_with_pace(v["live"], meta),   # 실시간 간격 + 각 차 페이스(avg5_s)

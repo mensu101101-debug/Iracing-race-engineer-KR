@@ -79,6 +79,7 @@
   "voice_auto_low_fuel": false,
   "voice_auto_save_feedback": false,
   "voice_auto_incidents": true,
+  "voice_auto_incident_ahead": true,
   "voice_auto_strategy_change": false,
   "voice_team_orders": false,
   "voice_hold_on": true,

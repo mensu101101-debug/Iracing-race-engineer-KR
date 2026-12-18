@@ -150,6 +150,14 @@ def answer(question, ctx):
     live = ctx.get("live_gaps") or {}
     pace_words = r"페이스|빨라|느려|빠르|느리|랩타임|따라잡|좁혀|벌어"
 
+    # ---- 데미지
+    if re.search(r"데미지|대미지|파손|부서|망가|수리|차상태|차괜찮|고장", q):
+        d = ctx.get("damage")
+        if d is None:
+            return None
+        from hazard import damage_say
+        return damage_say(d, d.get("pace_note"))
+
     # ---- 인시던트
     if re.search(r"인시던트|인시|사고점수|사고몇|몇엑스|몇x", q):
         inc = ctx.get("incidents") or {}

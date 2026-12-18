@@ -143,6 +143,15 @@ class IRacingReader:
                 "session_time": self._get("SessionTime"),
                 "incidents": self._get("PlayerCarMyIncidentCount"),
                 "team_incidents": self._get("PlayerCarTeamIncidentCount"),
+                "session_flags": self._get("SessionFlags", 0) or 0,
+                "session_state": self._get("SessionState"),
+                "engine_warnings": self._get("EngineWarnings", 0) or 0,
+                "repair_left_s": self._get("PitRepairLeft"),
+                "opt_repair_left_s": self._get("PitOptRepairLeft"),
+                "fast_repairs_left": self._get("FastRepairAvailable"),
+                "tow_time_s": self._get("PlayerCarTowTime"),
+                "water_temp_c": self._get("WaterTemp"),
+                "oil_temp_c": self._get("OilTemp"),
                 "time_remain": self._get("SessionTimeRemain"),
                 "laps_remain": None if laps_remain is None or laps_remain >= 32767 else laps_remain,
                 "gaps": _class_gaps(idx, f2, pos, meta.get("drivers", {})),
@@ -224,7 +233,8 @@ def _cars_from_arrays(pct, lap, est, pit, cpos, surface, last=None, best=None):
         bt = best[i] if best and i < len(best) else None
         cars[i] = {"pct": p, "lap": lap[i] if lap else 0, "est": est[i] if est else 0.0,
                    "pit": bool(pit[i]) if pit else False, "class_pos": cpos[i] if cpos else 0,
-                   "last": lt if lt and lt > 0 else None, "best": bt if bt and bt > 0 else None}
+                   "last": lt if lt and lt > 0 else None, "best": bt if bt and bt > 0 else None,
+                   "surface": surface[i] if surface and i < len(surface) else None}
     return cars
 
 
@@ -360,11 +370,16 @@ class SimReader:
                     on_pit = True
                 self.gap_ahead = max(0.3, self.gap_ahead + random.uniform(-0.6, 0.5))
                 self.gap_behind = max(0.3, self.gap_behind + random.uniform(-0.5, 0.6))
+        self._sim_crash()
         for f in self.field:
             if f["pit_until"] is not None:
                 if self.sim_t >= f["pit_until"]:
                     f["pit_until"] = None
                 continue
+            if f.get("stopped_until"):                       # 가짜 사고: 잠깐 멈춤
+                if self.sim_t < f["stopped_until"]:
+                    continue
+                f["stopped_until"] = None
             f["pct"] += dt / self.LAP_S * f["speed"]
             if f["pct"] >= 1.0:
                 f["pct"] -= 1.0
@@ -400,10 +415,28 @@ class SimReader:
             "session_time": self.sim_t,
             "incidents": self._sim_incidents(dt),
             "team_incidents": None,
+            "session_flags": 0x0008 if any(f.get("stopped_until") for f in self.field) else 0x0004,
+            "session_state": 4,
+            "engine_warnings": 0x0100 if self.inc >= 4 else 0,
+            "repair_left_s": 0.0,
+            "opt_repair_left_s": 12.0 if self.inc >= 4 else 0.0,
+            "fast_repairs_left": 1,
+            "tow_time_s": 0.0,
             "time_remain": max(self.race_s - self.sim_t, 0.0),
             "laps_remain": None,
             "gaps": None,
         }
+
+    def _sim_crash(self):
+        """가짜 앞쪽 사고: 게임 시간 2분마다 내 앞 300~900 m의 차 한 대가 20초 멈춤."""
+        if self.sim_t < getattr(self, "next_crash", 120):
+            return
+        self.next_crash = self.sim_t + 120
+        free = [f for f in self.field if f["pit_until"] is None and not f.get("stopped_until")]
+        if free:                                   # 트랙이 길어 차가 드물어서, 한 대를 내 앞 700 m에 세움 (테스트용)
+            f = random.choice(free)
+            f["pct"] = (self.pct + 700.0 / self.TRACK_M) % 1.0
+            f["stopped_until"] = self.sim_t + 20
 
     def _sim_incidents(self, dt):
         """가짜 인시던트: 평균 4분(게임 시간)에 한 번 1x·2x·4x."""
@@ -421,6 +454,7 @@ class SimReader:
         for i, lap, p, pit, lt, bt in order:              # 클래스별 순위
             cid = self.drivers[i]["class_id"]
             count[cid] = count.get(cid, 0) + 1
+            stopped = i != 0 and any(f["idx"] == i and f.get("stopped_until") for f in self.field)
             out[i] = {"pct": p, "lap": lap, "est": p * self.LAP_S, "pit": pit, "class_pos": count[cid],
-                      "last": lt, "best": bt}
+                      "last": lt, "best": bt, "surface": 0 if stopped else 3}
         return out
