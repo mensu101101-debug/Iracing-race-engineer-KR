@@ -143,7 +143,7 @@ class Engine:
         finished = self.fuel.update(s, saving)
         live = None
         try:
-            live = live_gaps(s, meta)
+            live = live_gaps(s, meta, n_track=8)
         except Exception as e:
             print(f"[간격] 계산 오류: {e}")
         if live:

@@ -89,7 +89,16 @@ post("/api/overlay", {"action": "move_all"})
 post("/api/overlay", {"id": "radio", "action": "set", "state": "off"})
 time.sleep(1)
 print("radio off:", windows_of(app.pid))
-print("config", post("/api/config", {"relative_columns": ["pos", "num", "name", "lic", "last", "gap"], "overlay_alpha": 0.8}))
+print("relative cfg", post("/api/overlay_cfg", {"id": "relative", "values": {"ahead": 4, "column_names": True, "opacity": 80}})["ahead"])
+post("/api/overlay_cfg", {"id": "spotter", "values": {"style": "bar"}})
+post("/api/overlay", {"id": "spotter", "action": "set", "state": "move"})
+time.sleep(1.5)
+print("bar spotter windows:", windows_of(app.pid))
+shot("spotter_bar")
+post("/api/overlay_cfg", {"id": "spotter", "values": {"style": "radar"}})
+time.sleep(1)
+shot("spotter_radar")
+print("cycle_all ->", [o["state"] for o in post("/api/overlay", {"action": "cycle_all"})["overlays"]])
 time.sleep(1)
 
 edge = None
@@ -100,7 +109,7 @@ for base in (os.environ.get("PROGRAMFILES(X86)"), os.environ.get("PROGRAMFILES")
 if edge:
     out = os.path.abspath("panel.png")
     subprocess.run([edge, "--headless=new", "--disable-gpu", f"--screenshot={out}", "--window-size=1180,820",
-                    "--virtual-time-budget=4000", BASE + "/panel"], timeout=60)
+                    "--virtual-time-budget=4000", BASE + "/panel#relative"], timeout=60)
     if os.path.exists(out):
         from PIL import Image
         buf = io.BytesIO()

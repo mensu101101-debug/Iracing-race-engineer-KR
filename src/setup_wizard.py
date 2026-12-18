@@ -40,16 +40,14 @@ PROVIDERS = [
 
 HOTKEYS = [
     ("ask", "AI에게 질문", "누르면 삑 → 말하기 → 멈추면 자동으로 끝"),
+    ("overlay_cycle", "오버레이 켜기 · 이동 · 끄기", "누를 때마다 전부 켜짐 → 이동 모드 → 꺼짐"),
     ("briefing", "상황 브리핑", "연료, 전략, 다음 피트, 앞뒤 간격"),
-    ("strategy_push", "전략: 풀푸시", ""),
-    ("strategy_save", "전략: 세이브", "피트 1회 줄이기"),
     ("mute", "음성 끄기/켜기", ""),
     ("cover_toggle", "셋업 가림막", "OBS 가림막 직접 켜기/끄기"),
     ("refresh", "화면 새로고침", "창이 비어 보이거나 깨져 보일 때 모든 창 다시 그리기"),
-    ("panel", "설정 패널 열기", "오버레이 켜기 · 이동 모드 · 구성"),
-    ("overlay_move", "이동 모드 켜기/끄기", "켜진 오버레이 전부 옮기기 ↔ 클릭 통과"),
+    ("panel", "설정 패널 열기", "오버레이 · AI 키 · 소리 등 모든 설정"),
 ]
-FKEYS = [f"f{i}" for i in range(13, 25)]
+FKEYS = [f"f{i}" for i in range(1, 25)]
 DEFAULT_VOICES = ["ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural", "ko-KR-SunHiNeural"]
 SAMPLE = "이번 랩 박스, 박스. 연료 사십오 리터 넣을 거야. 앞차랑 일 점 이 초."
 
@@ -517,7 +515,7 @@ class SetupWizard:
             r = i * 2 + 1
             tk.Label(box, text=title, fg=FG, bg=PANEL, font=self.F(10, "bold"), width=12, anchor="w").grid(
                 row=r, column=0, sticky="w", pady=(6, 0))
-            cur = hk.get(key, {"cover_toggle": "f18", "refresh": "f19", "panel": "f20", "overlay_move": "f21"}.get(key, ""))
+            cur = hk.get(key, {"ask": "f5", "overlay_cycle": "f6", "cover_toggle": "f18", "refresh": "f19", "panel": "f20"}.get(key, ""))
             values = FKEYS + ([cur] if cur and cur not in FKEYS else [])
             cb, var = self._combo(box, values, cur, width=10)
             cb.configure(state="normal")          # 직접 입력도 가능 (예: ctrl+alt+1)

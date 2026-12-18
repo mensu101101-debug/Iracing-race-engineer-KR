@@ -1,0 +1,149 @@
+# -*- coding: utf-8 -*-
+"""오버레이마다 따로 저장하는 설정 (config.json의 "overlays": {id: {...}}).
+
+탭 구성 (설정 패널):
+  배치   : 위치(x, y) · 크기(%) · 투명도(%)
+  보이기 : 운전 중 · 가라지(셋업) · 관전 중(팀원 운전) · iRacing 꺼져 있을 때
+  일반   : 창마다 다름 (Relative 앞뒤 대수 · 줄 높이 등, 스포터 모양 등)
+  내용   : 보일 칸/줄 · 순서 · 레이스/퀄리/연습별로 보일지
+  헤더   : 제목 · 세션 정보"""
+
+import copy
+
+SESSIONS = ("race", "qual", "prac")
+
+# 내용 항목: id → 이름
+RELATIVE_ITEMS = [
+    ("pos", "순위"), ("class_bar", "클래스 색 막대"), ("num", "차 번호"), ("name", "드라이버 이름"),
+    ("lic", "라이선스 (SR 색)"), ("ir", "iRating"), ("gap", "간격 (초)"), ("last", "지난 랩타임"),
+    ("best", "가장 빠른 랩"), ("pit", "피트 표시"),
+]
+RELATIVE_ON = {"pos", "class_bar", "num", "name", "lic", "ir", "gap"}
+
+FUEL_ITEMS = [
+    ("fuel", "남은 연료"), ("avg", "소모 평균 · 5랩 · 퀄리"), ("strat", "전략"), ("target", "목표 / 지난 랩 소모"),
+    ("pit", "다음 피트"), ("stint", "스틴트"), ("save", "아낄 곳"), ("inc", "인시던트"),
+]
+FUEL_ON = {k for k, _ in FUEL_ITEMS}
+
+ITEMS = {"relative": RELATIVE_ITEMS, "fuel": FUEL_ITEMS}
+
+
+def _content(items, on):
+    return [{"id": k, "on": k in on, "race": True, "qual": True, "prac": True} for k, _ in items]
+
+
+DEFAULTS = {
+    "fuel": {"scale": 100, "opacity": 88,
+             "show_driving": True, "show_garage": True, "show_spectating": True, "show_disconnected": True,
+             "content": _content(FUEL_ITEMS, FUEL_ON), "header_title": True, "header_session": True},
+    "relative": {"scale": 100, "opacity": 88,
+                 "show_driving": True, "show_garage": False, "show_spectating": True, "show_disconnected": False,
+                 "ahead": 3, "behind": 3, "row_height": "normal", "row_lines": False, "column_names": False,
+                 "highlight_me": True,
+                 "content": _content(RELATIVE_ITEMS, RELATIVE_ON), "header_title": True, "header_session": True},
+    "radio": {"scale": 100, "opacity": 88,
+              "show_driving": True, "show_garage": True, "show_spectating": True, "show_disconnected": True,
+              "fade_s": 15, "header_title": True},
+    "spotter": {"scale": 100, "opacity": 90,
+                "show_driving": True, "show_garage": False, "show_spectating": False, "show_disconnected": False,
+                "style": "radar", "always_visible": True, "show_distance": True, "range_m": 10,
+                "bar_length": 260},
+}
+
+NAMES = {"fuel": "연료 계산기", "relative": "Relative", "radio": "AI 무전", "spotter": "스포터"}
+
+
+def get(cfg, oid):
+    """기본값 + 저장된 값 (예전 설정 키도 반영)."""
+    d = copy.deepcopy(DEFAULTS[oid])
+    saved = (cfg.get("overlays") or {}).get(oid) or {}
+    # 예전 버전 설정 옮겨 오기
+    if oid == "relative" and "content" not in saved and cfg.get("relative_columns"):
+        cols = set(cfg["relative_columns"]) | {"class_bar"}
+        for it in d["content"]:
+            it["on"] = it["id"] in cols
+    if oid == "fuel" and "content" not in saved and cfg.get("fuel_rows"):
+        for it in d["content"]:
+            it["on"] = it["id"] in cfg["fuel_rows"]
+    if "opacity" not in saved and cfg.get("overlay_alpha"):
+        d["opacity"] = int(round(float(cfg["overlay_alpha"]) * 100))
+    for k, v in saved.items():
+        if k == "content" and isinstance(v, list):
+            known = {it["id"]: it for it in d["content"]}
+            merged = []
+            for it in v:
+                if isinstance(it, dict) and it.get("id") in known:
+                    base = known.pop(it["id"])
+                    base.update({kk: bool(it[kk]) for kk in ("on",) + SESSIONS if kk in it})
+                    merged.append(base)
+            merged += list(known.values())          # 새로 생긴 항목은 끝에
+            d["content"] = merged
+        else:
+            d[k] = v
+    return d
+
+
+def session_kind(session_type):
+    t = (session_type or "").lower()
+    if "race" in t:
+        return "race"
+    if "qual" in t:
+        return "qual"
+    return "prac"
+
+
+def visible_items(oc, session_type):
+    """지금 세션에서 보일 내용 항목 id (순서대로)."""
+    kind = session_kind(session_type)
+    return [it["id"] for it in oc.get("content", []) if it.get("on") and it.get(kind, True)]
+
+
+def should_show(oc, view):
+    """보이기 탭 조건. view = engine.view() 결과."""
+    s = (view or {}).get("state") or {}
+    if not (view or {}).get("connected"):
+        return bool(oc.get("show_disconnected"))
+    if s.get("garage"):
+        return bool(oc.get("show_garage"))
+    if view.get("source") == "local" and s.get("driving"):
+        return bool(oc.get("show_driving"))
+    return bool(oc.get("show_spectating"))
+
+
+def clean(oid, values):
+    """패널에서 온 값 검사 (모르는 키·이상한 값은 버림)."""
+    base = DEFAULTS.get(oid)
+    if base is None:
+        return {}
+    out = {}
+    for k, v in (values or {}).items():
+        if k in ("x", "y"):
+            try:
+                out[k] = int(v)
+            except (TypeError, ValueError):
+                pass
+            continue
+        if k not in base:
+            continue
+        b = base[k]
+        try:
+            if k == "content":
+                ids = {i for i, _ in ITEMS.get(oid, [])}
+                out[k] = [{"id": it["id"], "on": bool(it.get("on")), **{s: bool(it.get(s, True)) for s in SESSIONS}}
+                          for it in v if isinstance(it, dict) and it.get("id") in ids]
+            elif isinstance(b, bool):
+                out[k] = bool(v)
+            elif isinstance(b, int):
+                lo, hi = {"scale": (50, 250), "opacity": (20, 100), "ahead": (0, 8), "behind": (0, 8),
+                          "fade_s": (3, 120), "range_m": (6, 20), "bar_length": (120, 600)}.get(k, (-99999, 99999))
+                out[k] = max(lo, min(hi, int(v)))
+            elif k == "style":
+                out[k] = v if v in ("radar", "bar") else "radar"
+            elif k == "row_height":
+                out[k] = v if v in ("compact", "normal", "wide") else "normal"
+            else:
+                out[k] = str(v)
+        except (TypeError, ValueError):
+            pass
+    return out

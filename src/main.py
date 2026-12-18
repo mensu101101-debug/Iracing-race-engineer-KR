@@ -31,6 +31,30 @@ def load_config():
 REFRESH = [lambda: None]      # 화면 새로고침 (오버레이가 만들어진 뒤에 채워짐)
 PANEL = [lambda: None]        # 설정 패널 열기
 MOVE = [lambda: None]         # 켜진 오버레이 전부 이동 모드 ↔ 켜짐
+CYCLE = [lambda: None]        # 오버레이 전부 켜짐 → 이동 모드 → 꺼짐 (F6)
+
+DEFAULT_HOTKEYS = {"ask": "f5", "overlay_cycle": "f6", "briefing": "f14", "mute": "f17", "cover_toggle": "f18",
+                   "refresh": "f19", "panel": "f20"}
+
+
+def migrate_hotkeys(cfg):
+    """v0.5.1: 질문 F13 → F5, 오버레이 켜기/이동/끄기 F6, 전략 단축키 없앰 (한 번만)."""
+    if cfg.get("hotkeys_v051"):
+        return cfg
+    hk = dict(cfg.get("hotkeys") or {})
+    if hk.get("ask", "f13") == "f13":
+        hk["ask"] = "f5"
+    hk.setdefault("overlay_cycle", "f6")
+    for k in ("strategy_push", "strategy_save", "overlay_move"):
+        hk.pop(k, None)
+    used = [v for k, v in hk.items() if k not in ("ask", "overlay_cycle")]
+    if "f5" in used or "f6" in used:                      # 겹치면 다른 기능 쪽을 비움
+        hk = {k: v for k, v in hk.items() if k in ("ask", "overlay_cycle") or v not in ("f5", "f6")}
+    from paths import update_config
+    update_config({"hotkeys": hk, "hotkeys_v051": True})
+    cfg["hotkeys"], cfg["hotkeys_v051"] = hk, True
+    print("[단축키] 바뀜: AI 질문 = F5, 오버레이 켜기/이동/끄기 = F6 (설정 → 단축키에서 바꿀 수 있어요)")
+    return cfg
 
 
 def build_actions(engine, ai, voice):
@@ -45,6 +69,7 @@ def build_actions(engine, ai, voice):
         "refresh": lambda: REFRESH[0](),
         "panel": lambda: PANEL[0](),
         "overlay_move": lambda: MOVE[0](),
+        "overlay_cycle": lambda: CYCLE[0](),
     }
 
 
@@ -59,9 +84,7 @@ def setup_hotkeys(cfg, engine, ai, voice):
         keyboard.unhook_all_hotkeys()
     except Exception:
         pass
-    defaults = {"ask": "f13", "briefing": "f14", "strategy_push": "f15", "strategy_save": "f16",
-                "mute": "f17", "cover_toggle": "f18", "refresh": "f19", "panel": "f20", "overlay_move": "f21"}
-    hk = dict(defaults, **(cfg.get("hotkeys") or {}))      # 예전 config에 없는 키는 기본값으로
+    hk = dict(DEFAULT_HOTKEYS, **(cfg.get("hotkeys") or {}))      # 예전 config에 없는 키는 기본값으로
     actions = build_actions(engine, ai, voice)
     for name, fn in actions.items():
         key = hk.get(name)
@@ -108,7 +131,7 @@ def main():
         SetupWizard().run()
         return
 
-    cfg = load_config()
+    cfg = migrate_hotkeys(load_config())
     # 이미 켜져 있으면: 그 프로그램의 설정 패널만 열고 끝 (팀 테스트로 한 PC에 두 개 띄울 때는 빼고)
     if not args.team_port:
         import panel as panel_mod
@@ -117,7 +140,7 @@ def main():
             print("[패널] 이미 실행 중이라 설정 패널만 열었어요.")
             return
     # 처음 실행: AI 키가 하나도 없으면 설정 창을 한 번 띄움 ("나중에 하기"를 누르면 다음부터는 안 뜸)
-    if not cfg.get("setup_shown"):
+    if False and not cfg.get("setup_shown"):           # v0.5.1부터 처음 설정은 설정 패널에서
         try:
             from setup_wizard import SetupWizard, has_any_key
             if not has_any_key(cfg):
@@ -300,13 +323,23 @@ def main():
         "refresh": refresh_all,
         "quit": lambda: ov.root.after(300, lambda: os._exit(0)),
     }
-    panel = panel_mod.Panel(cfg, ov, engine, voice, panel_actions, VERSION, update_config, _DD)
+    def cover_test(seconds=5):
+        engine.cover_force = True
+        ov.root.after(seconds * 1000, lambda: setattr(engine, "cover_force", None))
+    panel_actions["cover_test"] = cover_test
+    panel = panel_mod.Panel(cfg, ov, engine, voice, panel_actions, VERSION, update_config, _DD,
+                            hooks={"apply_settings": apply_settings, "get_wheel": get_wheel,
+                                   "session_classes": session_classes})
     if panel.start():
         PANEL[0] = panel.open
         ov.on_panel = panel.open
-        if cfg.get("panel_on_start", True):
+        from setup_wizard import has_any_key
+        if not has_any_key(cfg):
+            ov.root.after(800, lambda: panel.open("ai"))          # 처음: AI 키 화면부터
+        elif cfg.get("panel_on_start", True):
             ov.root.after(800, panel.open)
     MOVE[0] = lambda: ov.root.after(0, ov.modes.move_all)
+    CYCLE[0] = lambda: ov.root.after(0, ov.modes.cycle_all)
     diag.screen_info(ov.root)
     diag.watch_ui(ov.root)
     ov.on_check_update = lambda: check_update(manual=True)

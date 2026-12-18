@@ -51,7 +51,8 @@ def set_click_through(tkwin, on):
 
 class OverlayModes:
     """여러 오버레이 창의 상태를 한곳에서 관리하고 config에 저장.
-    register(id, 이름, 창(Toplevel/Tk), on_mode=함수(state)) — on_mode는 테두리·손잡이 표시 등."""
+    register(id, 이름, 창 또는 [창들] 또는 창 목록을 돌려주는 함수, on_mode=함수(state)).
+    '보이기' 조건(운전 중/가라지/관전 등)에 안 맞으면 켜짐이어도 잠깐 숨김 (이동 모드에서는 항상 보임)."""
 
     def __init__(self, cfg, save_cfg=None):
         self.cfg = cfg
@@ -65,30 +66,45 @@ class OverlayModes:
         st = states.get(oid, default)
         if st == "move":                  # 켤 때는 이동 모드로 시작하지 않음
             st = "on"
-        self.items[oid] = {"id": oid, "name": name, "win": win, "on_mode": on_mode, "state": None, "desc": desc}
+        self.items[oid] = {"id": oid, "name": name, "win": win, "on_mode": on_mode, "state": None, "desc": desc,
+                           "cond": True}
         if oid not in self.order:
             self.order.append(oid)
         self.set(oid, st, save=False)
 
+    def wins(self, oid):
+        w = self.items[oid]["win"]
+        w = w() if callable(w) else w
+        return list(w) if isinstance(w, (list, tuple)) else [w]
+
     def state(self, oid):
         return self.items[oid]["state"]
 
-    def set(self, oid, st, save=True):
-        it = self.items.get(oid)
-        if not it or st not in STATES:
-            return
-        win = it["win"]
-        it["state"] = st
-        try:
-            if st == "off":
-                win.withdraw()
-            else:
+    def _apply(self, oid):
+        it = self.items[oid]
+        st = it["state"]
+        show = st == "move" or (st == "on" and it["cond"])
+        for win in self.wins(oid):
+            try:
+                if not show:
+                    win.withdraw()
+                    continue
                 win.deiconify()
                 win.attributes("-topmost", True)
                 win.lift()
                 # deiconify 직후엔 창이 아직 없을 수 있어서 조금 뒤에 한 번 더
                 set_click_through(win, st == "on")
-                win.after(150, lambda: set_click_through(win, it["state"] == "on"))
+                win.after(150, lambda w=win: set_click_through(w, it["state"] == "on"))
+            except Exception as e:
+                print(f"[오버레이] {it['name']} 표시 실패: {e}")
+
+    def set(self, oid, st, save=True):
+        it = self.items.get(oid)
+        if not it or st not in STATES:
+            return
+        it["state"] = st
+        self._apply(oid)
+        try:
             if it["on_mode"]:
                 it["on_mode"](st)
         except Exception as e:
@@ -101,14 +117,36 @@ class OverlayModes:
             except Exception:
                 pass
 
+    def set_condition(self, oid, ok):
+        """보이기 조건 (운전 중 · 가라지 등). 바뀔 때만 창을 숨기거나 보임."""
+        it = self.items.get(oid)
+        if it and it["cond"] != bool(ok):
+            it["cond"] = bool(ok)
+            if it["state"] == "on":
+                self._apply(oid)
+
     def cycle(self, oid):
         it = self.items.get(oid)
         if it:
             self.set(oid, NEXT[it["state"]])
             return it["state"]
 
+    def cycle_all(self):
+        """단축키(F6): 전부 켜짐 → 이동 모드 → 꺼짐 → 켜짐. 섞여 있으면 켜진 창 기준으로 다음 단계."""
+        sts = [self.items[i]["state"] for i in self.order]
+        if any(s == "move" for s in sts):
+            to = "off"
+        elif any(s == "on" for s in sts):
+            to = "move"
+        else:
+            to = "on"
+        for i in self.order:
+            self.set(i, to, save=False)
+        self._save()
+        return to
+
     def move_all(self):
-        """단축키: 켜진 창 전부 이동 모드 ↔ 켜짐."""
+        """켜진 창 전부 이동 모드 ↔ 켜짐."""
         on = [i for i in self.order if self.items[i]["state"] in ("on", "move")]
         to = "on" if any(self.items[i]["state"] == "move" for i in on) else "move"
         for i in on:
@@ -117,13 +155,15 @@ class OverlayModes:
 
     def reapply(self):
         """새로고침·테마 변경 뒤 클릭 통과 다시 적용."""
-        for it in self.items.values():
+        for oid, it in self.items.items():
             if it["state"] != "off":
-                set_click_through(it["win"], it["state"] == "on")
+                for w in self.wins(oid):
+                    set_click_through(w, it["state"] == "on")
 
     def list(self):
         return [{"id": i, "name": self.items[i]["name"], "state": self.items[i]["state"],
-                 "label": LABEL[self.items[i]["state"]], "desc": self.items[i]["desc"]} for i in self.order]
+                 "label": LABEL[self.items[i]["state"]], "desc": self.items[i]["desc"],
+                 "hidden_by_rule": self.items[i]["state"] == "on" and not self.items[i]["cond"]} for i in self.order]
 
     def _save(self):
         states = {i: ("on" if it["state"] == "move" else it["state"]) for i, it in self.items.items()}

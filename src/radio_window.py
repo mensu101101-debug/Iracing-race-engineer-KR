@@ -39,8 +39,8 @@ class RadioWindow:
         self.frame = frame = F.pad(T.reg(tk.Frame(win, highlightthickness=2), bg="bg", highlightbackground="accent"),
                                    padx=8, pady=3)
         frame.pack(fill="both", expand=True)
-        T.reg(tk.Label(frame, text="무전", font=F(9, "bold"), padx=0, pady=0), fg="accent", bg="bg").grid(
-            row=0, column=0, sticky="nw", padx=(0, 8))
+        self.title_lbl = T.reg(tk.Label(frame, text="무전", font=F(9, "bold"), padx=0, pady=0), fg="accent", bg="bg")
+        self.title_lbl.grid(row=0, column=0, sticky="nw", padx=(0, 8))
         self.text = T.reg(tk.Label(frame, text="", font=F(11, "bold"), anchor="w", justify="left", padx=0, pady=0),
                           fg="text", bg="bg")
         self.text.grid(row=0, column=1, sticky="w")
@@ -75,10 +75,20 @@ class RadioWindow:
         self._apply_width()                       # 길이에 맞춰 높이 다시
 
     def _tick(self):
+        import ovcfg
+        oc = ovcfg.get(self.cfg, "radio")
+        try:
+            if oc["header_title"] and not self.title_lbl.winfo_ismapped():
+                self.title_lbl.grid(row=0, column=0, sticky="nw", padx=(0, 8))
+            elif not oc["header_title"] and self.title_lbl.winfo_ismapped():
+                self.title_lbl.grid_forget()
+        except tk.TclError:
+            pass
+        fade = oc.get("fade_s", FADE_AFTER_S)
         if self.said_at:
             age = time.time() - self.said_at
             self.time_lbl.configure(text="방금" if age < 5 else (f"{int(age)}초 전" if age < 60 else f"{int(age // 60)}분 전"))
-            if age > FADE_AFTER_S:
+            if age > fade:
                 self.text.configure(fg=self.T.c("label"))
         self.win.after(1000, self._tick)
 

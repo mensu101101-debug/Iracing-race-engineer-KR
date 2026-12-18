@@ -57,11 +57,13 @@ class Overlay:
         frame = F.pad(T.reg(tk.Frame(root, highlightthickness=2), bg="bg", highlightbackground="accent"),
                       padx=6, pady=3)
         frame.pack()
-        head = T.reg(tk.Frame(frame), bg="bg")
+        self.head = head = T.reg(tk.Frame(frame), bg="bg")
         head.grid(row=0, column=0, columnspan=2, sticky="we")
-        T.reg(tk.Label(head, text="ENGINEER", font=F(9, "bold"), padx=0, pady=0), fg="accent", bg="bg").pack(side="left")
+        self.title_lbl = T.reg(tk.Label(head, text="ENGINEER", font=F(9, "bold"), padx=0, pady=0), fg="accent", bg="bg")
+        self.title_lbl.pack(side="left")
         self.status = T.reg(tk.Label(head, text="연결 대기", font=F(8), padx=0, pady=0), fg="label", bg="bg")
         self.status.pack(side="right", padx=(8, 0))
+        self._rows_sig = None
 
         self.fuel_rows = {}               # id → (이름표, 값) — 설정 패널에서 보일 줄을 고름
 
@@ -84,7 +86,7 @@ class Overlay:
         self.layout_rows()
         from credits import SHORT
         T.reg(tk.Label(frame, text=SHORT, fg="#5A5A5A", font=F(6), anchor="w", padx=0, pady=0), bg="bg").grid(
-            row=9, column=0, columnspan=2, sticky="w")
+            row=20, column=0, columnspan=2, sticky="w")
 
         for w in [root, frame, head] + list(frame.children.values()) + list(head.children.values()):
             w.bind("<ButtonPress-1>", self._start_move)
@@ -144,19 +146,41 @@ class Overlay:
         rad = self.radio
         m.register("radio", "AI 무전", rad.win, mode_hook(rad.win, rad.frame, rad.grip, rad.T, rad.F),
                    default="on" if cfg.get("radio_enabled", True) else "off", desc="엔지니어가 한 말 자막")
-        m.register("spotter", "스포터", self.spotter.win, self.spotter.on_mode, desc="옆 차 · 앞뒤 차 거리 (m)")
+        sp = self.spotter
+        m.register("spotter", "스포터", sp.windows, sp.on_mode, desc="옆 차 · 앞뒤 차 거리 (레이더 / 바)")
+        sp.on_style_change = lambda: m.items.get("spotter") and m.set("spotter", m.state("spotter"), save=False)
+        self.apply_overlay_cfg()
         root.after(250, self.refresh)
+        root.after(500, self._visibility_loop)
 
-    def layout_rows(self):
-        """설정에서 고른 줄만 보이게."""
-        show = self.cfg.get("fuel_rows") or [k for k, _, _ in FUEL_ROWS]
+    def layout_rows(self, force=False):
+        """설정 패널 '내용'·'헤더'대로 줄 순서 · 보일 줄 · 제목을 다시 배치 (바뀐 게 없으면 그대로)."""
+        import ovcfg
+        oc = ovcfg.get(self.cfg, "fuel")
+        s = getattr(self.engine, "state", None) or {}
+        show = ovcfg.visible_items(oc, s.get("session_type")) or ["fuel"]
+        sig = (tuple(show), oc["header_title"], oc["header_session"])
+        if sig == self._rows_sig and not force:
+            return
+        self._rows_sig = sig
         for rid, (r, t, v) in self.fuel_rows.items():
-            if rid in show:
-                t.grid(row=r, column=0, sticky="w", padx=(0, 8))
-                v.grid(row=r, column=1, sticky="w")
-            else:
-                t.grid_forget()
-                v.grid_forget()
+            t.grid_forget()
+            v.grid_forget()
+        for w in self.head.winfo_children():
+            w.pack_forget()
+        if oc["header_title"] or oc["header_session"]:
+            self.head.grid(row=0, column=0, columnspan=2, sticky="we")
+            if oc["header_title"]:
+                self.title_lbl.pack(side="left")
+            if oc["header_session"]:
+                self.status.pack(side="right", padx=(8, 0))
+        else:
+            self.head.grid_forget()
+        for i, rid in enumerate(show, start=1):
+            if rid in self.fuel_rows:
+                _r, t, v = self.fuel_rows[rid]
+                t.grid(row=i, column=0, sticky="w", padx=(0, 8))
+                v.grid(row=i, column=1, sticky="w")
 
     # --------------------------------------------------------- 창 조작
     def _start_move(self, e):
@@ -188,6 +212,7 @@ class Overlay:
     # ------------------------------------------------------------ 표시
     def refresh(self):
         try:
+            self.layout_rows()
             self._refresh()
         except Exception as e:
             print(f"[오버레이] {e}")
@@ -287,6 +312,80 @@ class Overlay:
                 pass
         if getattr(self, "modes", None):
             self.modes.reapply()
+
+    def windows_of(self, oid):
+        return {"fuel": self.root, "relative": self.relative.win, "radio": self.radio.win,
+                "spotter": self.spotter.win}.get(oid)
+
+    def fonts_of(self, oid):
+        return {"fuel": self.F, "relative": self.relative.F, "radio": self.radio.F, "spotter": self.spotter.F}.get(oid)
+
+    def apply_overlay_cfg(self, oid=None):
+        """설정 패널 값(투명도 · 내용 · 모양 등)을 창에 바로 적용."""
+        import ovcfg
+        for i in ([oid] if oid else ["fuel", "relative", "radio", "spotter"]):
+            oc = ovcfg.get(self.cfg, i)
+            a = max(0.2, min(1.0, oc.get("opacity", 88) / 100))
+            if i == "spotter":
+                self.spotter.apply_style()
+                self.spotter.set_alpha(a)
+                continue
+            try:
+                self.windows_of(i).attributes("-alpha", a)
+            except Exception:
+                pass
+        if oid in (None, "fuel"):
+            self.layout_rows(force=True)
+        if oid in (None, "relative"):
+            self.relative._sig = None
+        self.modes.reapply()
+
+    def layout_info(self, oid):
+        """패널 '배치' 탭에 보일 지금 위치 · 크기."""
+        w = self.windows_of(oid)
+        if oid == "spotter" and self.spotter.style == "bar":
+            b = self.spotter.bars["left"][0]
+            w = b
+        try:
+            return {"x": w.winfo_x(), "y": w.winfo_y(), "scale": round(self.fonts_of(oid).scale * 100)}
+        except Exception:
+            return {}
+
+    def set_layout(self, oid, x=None, y=None, scale=None):
+        from scaling import save_layout
+        w = self.windows_of(oid)
+        if x is not None and y is not None and w is not None:
+            w.geometry(f"+{int(x)}+{int(y)}")
+            try:
+                import json as _j
+                from paths import DATA_DIR as _D
+                f = {"fuel": POS_FILE, "relative": _D / "relative_pos.json", "radio": _D / "radio_pos.json",
+                     "spotter": _D / "spotter_pos.json"}[oid]
+                f.parent.mkdir(exist_ok=True)
+                f.write_text(_j.dumps({"x": int(x), "y": int(y)}))
+            except Exception:
+                pass
+        if scale is not None:
+            pct = max(50, min(250, int(scale)))
+            if oid == "spotter":
+                self.spotter.set_scale(pct)
+            else:
+                F = self.fonts_of(oid)
+                F.set_scale(pct / 100)
+                save_layout(oid, scale=round(F.scale, 3))
+                if oid == "radio":
+                    self.radio._apply_width()
+
+    def _visibility_loop(self):
+        """보이기 탭 조건(운전 중 · 가라지 · 관전 · iRacing 꺼짐)에 맞춰 창을 숨기거나 보임."""
+        try:
+            import ovcfg
+            v = self.engine.view()
+            for oid in self.modes.order:
+                self.modes.set_condition(oid, ovcfg.should_show(ovcfg.get(self.cfg, oid), v))
+        except Exception as e:
+            print(f"[오버레이] 보이기 조건: {e}")
+        self.root.after(500, self._visibility_loop)
 
     def set_alpha(self, a):
         """투명도 바로 바꾸기 (설정 패널)."""

@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
-"""설정 패널 (웹 화면 앱 창).
+"""설정 패널 (웹 화면 앱 창) — 모든 설정이 여기 한곳에.
 
 - 이 프로그램이 내 PC 안에만 작은 웹서버를 열고(127.0.0.1:8793), Edge '앱 창'으로 띄움
   (주소창 없는 프로그램 창처럼 보임. Edge가 없으면 기본 브라우저)
-- 오버레이 카드의 버튼: 꺼짐 → 켜짐(클릭 통과) → 이동 모드 → 꺼짐
-- 구성(Relative 열 · 연료 창 줄 · SR 색 · 투명도), 스포터, 자동 음성, 고급 설정(예전 설정 창)
-- 안전: 127.0.0.1에서만 열리고, 바꾸는 요청은 이번 실행에서만 쓰는 비밀 토큰이 있어야 받음
-  (다른 웹사이트가 몰래 설정을 바꾸지 못하게). API 키는 이 패널로 주고받지 않음"""
+- 왼쪽: 오버레이(연료 계산기 · Relative · AI 무전 · 스포터) + 설정(AI 키 · 목소리 · 단축키 · 마이크 ·
+  자동 음성 · 단어집 · 색 · 셋업 가림막 · 팀/도구)
+- 오버레이마다 탭: 배치 · 보이기 · 일반 · 내용 · 헤더
+- 안전: 127.0.0.1에서만 열리고, 바꾸는 요청은 이번 실행에서만 쓰는 비밀 토큰이 있어야 받음.
+  API 키는 패널에 다시 보여 주지 않음 (끝 4자리만). 새 키를 넣을 때만 받음"""
 
+import asyncio
 import json
 import os
 import queue
@@ -15,29 +17,42 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import ovcfg
 
 APP_ID = "trl-race-engineer-panel"
 DEFAULT_PORT = 8793
 
-# 패널에서 바꿀 수 있는 설정 (여기 없는 키는 무시)
-EDITABLE = {"relative_columns", "fuel_rows", "sr_colors", "spotter_autohide", "overlay_alpha",
-            "panel_on_start", "voice_auto_briefing_s"}
+SECRET_KEYS = ["groq_api_key", "gemini_api_key", "anthropic_api_key", "openai_api_key", "elevenlabs_api_key",
+               "typecast_api_key"]
+# 패널에서 바꿀 수 있는 일반 설정 (여기 없는 키는 무시)
+SETTINGS_KEYS = {
+    "ai_mode", "claude_model", "openai_models",
+    "audio_output_device", "edge_voice", "edge_rate", "output_gain", "radio_effect", "tts_compact",
+    "voice_engine", "gemini_voice", "elevenlabs_voice_id", "typecast_voice_id",
+    "audio_input_device", "stt_engine", "mic_silence_seconds", "whisper_model",
+    "glossary_terms", "glossary_fixes", "glossary_fuzzy",
+    "colors", "class_colors", "other_class_text", "sr_colors",
+    "cover_mode", "cover_size", "cover_x", "cover_y", "cover_bg", "cover_bg_color", "cover_bg_opacity",
+    "hotkeys", "voice_auto_briefing_s", "panel_on_start", "check_updates",
+}
+SAMPLE = "이번 랩 박스, 박스. 연료 사십오 리터 넣을 거야. 앞차랑 일 점 이 초."
 
 
 def edge_path():
     if sys.platform != "win32":
         return None
-    cands = []
     for env in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
         base = os.environ.get(env)
-        if base:
-            cands.append(os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe"))
-            cands.append(os.path.join(base, "Google", "Chrome", "Application", "chrome.exe"))
-    for c in cands:
-        if os.path.exists(c):
-            return c
+        if not base:
+            continue
+        for p in (("Microsoft", "Edge", "Application", "msedge.exe"), ("Google", "Chrome", "Application", "chrome.exe")):
+            c = os.path.join(base, *p)
+            if os.path.exists(c):
+                return c
     return None
 
 
@@ -47,7 +62,7 @@ def open_app_window(url, data_dir):
     if exe:
         try:
             prof = os.path.join(str(data_dir), "panel_browser")
-            subprocess.Popen([exe, f"--app={url}", "--window-size=1180,820", f"--user-data-dir={prof}",
+            subprocess.Popen([exe, f"--app={url}", "--window-size=1240,860", f"--user-data-dir={prof}",
                               "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"],
                              close_fds=True)
             return True
@@ -62,13 +77,17 @@ def try_existing(port, data_dir):
     import urllib.request
     try:
         r = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=0.6)
-        info = json.loads(r.read().decode("utf-8"))
-        if info.get("app") == APP_ID:
+        if json.loads(r.read().decode("utf-8")).get("app") == APP_ID:
             open_app_window(f"http://127.0.0.1:{port}/panel", data_dir)
             return True
     except Exception:
         pass
     return False
+
+
+def mask(v):
+    v = (v or "").strip()
+    return ("•••• " + v[-4:]) if len(v) > 8 else ("설정됨" if v else "")
 
 
 class UiBridge:
@@ -92,7 +111,7 @@ class UiBridge:
             pass
         self.root.after(40, self._pump)
 
-    def call(self, fn, timeout=3.0):
+    def call(self, fn, timeout=4.0):
         box, ev = {}, threading.Event()
         self.q.put((fn, box, ev))
         if not ev.wait(timeout):
@@ -103,84 +122,327 @@ class UiBridge:
 
 
 class Panel:
-    def __init__(self, cfg, ov, engine, voice, actions, version, save_cfg, data_dir):
+    def __init__(self, cfg, ov, engine, voice, actions, version, save_cfg, data_dir, hooks=None):
         self.cfg, self.ov, self.engine, self.voice = cfg, ov, engine, voice
         self.actions = actions            # 이름 → 함수 (메인 스레드에서 실행)
         self.version = version
         self.save_cfg = save_cfg
         self.data_dir = data_dir
+        self.hooks = hooks or {}          # apply_settings, get_wheel, session_classes, cover_test
         self.port = int(cfg.get("panel_port", DEFAULT_PORT) or DEFAULT_PORT)
         self.token = secrets.token_urlsafe(18)
         self.ui = UiBridge(ov.root)
         self.httpd = None
+        self._edge_voices = None
+        self._mic = {"running": False, "level": 0, "done": True, "ok": None, "msg": ""}
 
     @property
     def url(self):
         return f"http://127.0.0.1:{self.port}/panel"
 
-    def open(self):
-        open_app_window(self.url, self.data_dir)
+    def open(self, page=None):
+        open_app_window(self.url + (f"#{page}" if page else ""), self.data_dir)
+
+    # ------------------------------------------------------------ 저장 · 적용
+    def _save_apply(self, values):
+        if not values:
+            return {}
+        self.cfg.update(values)
+        self.save_cfg(values)
+        fn = self.hooks.get("apply_settings")
+        if fn:
+            self.ui.call(lambda: fn(dict(values)), timeout=8)
+        return values
 
     # ------------------------------------------------------------ 데이터
     def state(self):
-        from overlay import FUEL_ROWS
-        from relative_window import COLUMNS, DEFAULT_COLUMNS
-        from setup_wizard import SetupWizard
         v = self.engine.view()
         meta, s = v.get("meta") or {}, v.get("state") or {}
-        c = self.cfg
         return {
             "app": APP_ID, "version": self.version,
             "connected": bool(v.get("connected")), "driving": bool(s.get("driving")),
             "track": meta.get("track"), "car": meta.get("car"), "session": s.get("session_type"),
             "muted": bool(getattr(self.voice, "muted", False)),
             "overlays": self.ui.call(self.ov.modes.list),
-            "config": {
-                "relative_columns": c.get("relative_columns") or DEFAULT_COLUMNS,
-                "fuel_rows": c.get("fuel_rows") or [k for k, _, _ in FUEL_ROWS],
-                "sr_colors": c.get("sr_colors", True),
-                "spotter_autohide": c.get("spotter_autohide", True),
-                "overlay_alpha": c.get("overlay_alpha", 0.88),
-                "panel_on_start": c.get("panel_on_start", True),
-                "voice_auto_briefing_s": int(c.get("voice_auto_briefing_s", 0) or 0),
-                "auto": {k: bool(c.get(k, d)) for k, _, _, d in SetupWizard.AUTO_ITEMS},
-                "hotkeys": dict({"panel": "f20", "overlay_move": "f21"}, **(c.get("hotkeys") or {})),
-            },
+        }
+
+    def settings(self):
+        from setup_wizard import HOTKEYS, PREMIUM, PROVIDERS, SetupWizard, has_any_key
+        from theme import COLOR_ROLES, DEFAULT_COLORS, color
+        from tts_engines import ENGINES, GEMINI_VOICES
+        from cover import cfg_get
+        c = self.cfg
+        hk = dict({"ask": "f5", "overlay_cycle": "f6", "briefing": "f14", "mute": "f17", "cover_toggle": "f18",
+                   "refresh": "f19", "panel": "f20"}, **(c.get("hotkeys") or {}))
+        values = {k: c.get(k) for k in SETTINGS_KEYS}
+        values.update({
+            "hotkeys": hk,
+            "auto": {k: bool(c.get(k, d)) for k, _, _, d in SetupWizard.AUTO_ITEMS},
+            "colors_now": {k: color(c, k) for k in DEFAULT_COLORS},
+            "cover": {k: cfg_get(c, k) for k in ("cover_mode", "cover_size", "cover_x", "cover_y", "cover_bg",
+                                                   "cover_bg_color", "cover_bg_opacity", "cover_image", "cover_port")},
+        })
+        overlays = {}
+        for oid in ("fuel", "relative", "radio", "spotter"):
+            oc = ovcfg.get(c, oid)
+            try:
+                oc.update(self.ui.call(lambda o=oid: self.ov.layout_info(o)))
+            except Exception:
+                pass
+            overlays[oid] = oc
+        try:
+            classes = list(self.hooks["session_classes"]() or []) if self.hooks.get("session_classes") else []
+        except Exception:
+            classes = []
+        return {
+            "values": values,
+            "keys": {k: mask(c.get(k)) for k in SECRET_KEYS},
+            "has_key": has_any_key(c),
+            "overlays": overlays,
+            "wheel": self.wheel_info(),
             "meta": {
-                "columns": [{"id": k, "name": n} for k, n, _ in COLUMNS],
-                "fuel_rows": [{"id": k, "name": n} for k, n, _ in FUEL_ROWS],
+                "providers": [{"key": p["key"], "name": p["name"], "url": p["url"], "how": p["how"]} for p in PROVIDERS],
+                "premium": [{"id": p["id"], "name": p["name"], "key": p["key"], "url": p["url"], "models": p["models"],
+                             "model_key": p["model_key"]} for p in PREMIUM],
+                "engines": ENGINES, "gemini_voices": GEMINI_VOICES,
+                "hotkeys": HOTKEYS,
                 "auto": [{"id": k, "name": n, "desc": d} for k, n, d, _ in SetupWizard.AUTO_ITEMS],
+                "color_roles": COLOR_ROLES, "default_colors": DEFAULT_COLORS,
+                "classes": classes, "names": ovcfg.NAMES,
+                "items": {k: v for k, v in ovcfg.ITEMS.items()},
+                "cover_url": f"http://127.0.0.1:{cfg_get(c, 'cover_port')}/cover",
+                "overlay_urls": {},
             },
         }
 
-    def set_config(self, values):
+    def wheel_info(self):
+        from wheel import describe
+        binds = {k: describe(b) for k, b in (self.cfg.get("wheel_buttons") or {}).items() if b}
+        devs, status = [], "off"
+        gw = self.hooks.get("get_wheel")
+        if gw:
+            try:
+                w = gw()
+                if w is None:
+                    status = "none"
+                elif not getattr(w, "ready", True):
+                    status = "loading"
+                elif not w.ok:
+                    status = "error"
+                else:
+                    status = "ok"
+                    devs = [f"{d['name']} (버튼 {d['buttons']}개)" for d in (w.devices or [])]
+            except Exception:
+                status = "error"
+        return {"binds": binds, "devices": devs, "status": status}
+
+    # ------------------------------------------------------------ 동작
+    def set_settings(self, values):
         from setup_wizard import SetupWizard
         auto_keys = {k for k, _, _, _ in SetupWizard.AUTO_ITEMS}
-        clean = {}
-        for k, val in (values or {}).items():
-            if k in EDITABLE or k in auto_keys:
-                clean[k] = val
-        if "overlay_alpha" in clean:
-            clean["overlay_alpha"] = max(0.3, min(1.0, float(clean["overlay_alpha"])))
-        if "voice_auto_briefing_s" in clean:
-            clean["voice_auto_briefing_s"] = max(0, min(1800, int(clean["voice_auto_briefing_s"])))
-        if not clean:
-            return {}
-        self.cfg.update(clean)
-        self.save_cfg(clean)
+        clean = {k: v for k, v in (values or {}).items() if k in SETTINGS_KEYS or k in auto_keys}
+        for k in ("cover_size", "cover_x", "cover_y", "cover_bg_opacity", "voice_auto_briefing_s"):
+            if k in clean:
+                try:
+                    clean[k] = int(float(clean[k]))
+                except (TypeError, ValueError):
+                    clean.pop(k)
+        if "output_gain" in clean:
+            clean["output_gain"] = max(0.2, min(2.0, float(clean["output_gain"])))
+        if "mic_silence_seconds" in clean:
+            clean["mic_silence_seconds"] = max(0.4, min(2.0, float(clean["mic_silence_seconds"])))
+        if "hotkeys" in clean:
+            hk = {str(k): str(v).lower().strip() for k, v in (clean["hotkeys"] or {}).items() if v is not None}
+            dup = [v for v in hk.values() if v and list(hk.values()).count(v) > 1]
+            if dup:
+                raise ValueError(f"'{dup[0]}' 키가 두 기능에 같이 지정돼 있어요")
+            clean["hotkeys"] = hk
+        if "ai_mode" in clean and clean["ai_mode"] not in ("free", "claude", "openai"):
+            clean["ai_mode"] = "free"
+        return self._save_apply(clean)
 
+    def set_keys(self, values):
+        clean = {k: str(v).strip() for k, v in (values or {}).items() if k in SECRET_KEYS}
+        self._save_apply(clean)
+        return {k: mask(self.cfg.get(k)) for k in SECRET_KEYS}
+
+    def set_overlay_cfg(self, oid, values):
+        if oid not in ovcfg.DEFAULTS:
+            raise ValueError("unknown overlay")
+        clean = ovcfg.clean(oid, values)
+        layout = {k: clean.pop(k) for k in ("x", "y", "scale") if k in clean}
+        if clean:
+            allc = dict(self.cfg.get("overlays") or {})
+            cur = dict(allc.get(oid) or {})
+            cur.update(clean)
+            allc[oid] = cur
+            self.cfg["overlays"] = allc
+            self.save_cfg({"overlays": allc})
         def apply():
-            ov = self.ov
-            if "relative_columns" in clean:
-                ov.relative.layout_columns()
-            if "fuel_rows" in clean:
-                ov.layout_rows()
-            if "overlay_alpha" in clean:
-                ov.set_alpha(clean["overlay_alpha"])
-            if "spotter_autohide" in clean:
-                ov.spotter._last = None
-        self.ui.call(apply)
-        return clean
+            if layout:
+                self.ov.set_layout(oid, layout.get("x"), layout.get("y"), layout.get("scale"))
+            self.ov.apply_overlay_cfg(oid)
+            return self.ov.layout_info(oid)
+        info = self.ui.call(apply)
+        oc = ovcfg.get(self.cfg, oid)
+        oc.update(info or {})
+        return oc
+
+    def test_key(self, data):
+        from setup_wizard import PREMIUM, PROVIDERS, test_key, test_premium
+        name = data.get("key")
+        val = (data.get("value") or "").strip() or (self.cfg.get(name) or "").strip()
+        if not val:
+            return {"ok": False, "msg": "키를 먼저 넣어주세요"}
+        try:
+            p = next((p for p in PROVIDERS if p["key"] == name), None)
+            if p:
+                ok = test_key(p["base"], val)
+            else:
+                pr = next(p for p in PREMIUM if p["key"] == name)
+                ok = test_premium(pr["id"], val)
+            return {"ok": bool(ok), "msg": "연결 성공" if ok else "모델이 없어요"}
+        except Exception as e:
+            low = str(e).lower()
+            if any(k in low for k in ("401", "403", "invalid", "api key", "authentication", "unauthorized")):
+                msg = "키가 틀렸어요. 다시 복사해 주세요"
+            elif any(k in low for k in ("credit", "quota", "billing", "insufficient")):
+                msg = "크레딧이 없어요 (API 결제 페이지에서 충전)"
+            elif any(k in low for k in ("connect", "timeout", "timed out")):
+                msg = "인터넷 연결을 확인해 주세요"
+            else:
+                msg = f"오류: {str(e)[:80]}"
+            return {"ok": False, "msg": msg}
+
+    def devices(self):
+        from audio_devices import list_devices
+        return {"output": list_devices("output"), "input": list_devices("input")}
+
+    def edge_voices(self):
+        if self._edge_voices is None:
+            try:
+                import edge_tts
+                vs = asyncio.run(edge_tts.list_voices())
+                self._edge_voices = [v["ShortName"] for v in vs if v["Locale"].startswith("ko-")]
+            except Exception:
+                return ["ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural", "ko-KR-SunHiNeural"]
+        return self._edge_voices
+
+    def tts_voices(self, engine):
+        from tts_engines import list_eleven_voices, list_typecast_voices
+        key = (self.cfg.get(f"{engine}_api_key") or "").strip()
+        if not key:
+            return {"ok": False, "msg": "키를 먼저 넣고 저장해 주세요"}
+        try:
+            vs = (list_eleven_voices if engine == "elevenlabs" else list_typecast_voices)(key)
+            return {"ok": True, "voices": [{"id": vid, "name": label} for vid, label in vs]}
+        except Exception as e:
+            return {"ok": False, "msg": f"목록을 못 불러왔어요: {str(e)[:80]}"}
+
+    def preview(self, overrides):
+        settings = dict(self.cfg)
+        settings.update({k: v for k, v in (overrides or {}).items() if k in SETTINGS_KEYS})
+        if self.voice is not None:
+            self.voice.preview(SAMPLE, settings)
+        return {"ok": True}
+
+    def mic_start(self, device=None):
+        m = self._mic
+        if m["running"]:
+            return m
+        m.update(running=True, done=False, level=0, ok=None, msg="듣는 중... 말해 보세요")
+
+        def run():
+            try:
+                import numpy as np
+                import sounddevice as sd
+                from audio_devices import resolve
+                dev = resolve(device or self.cfg.get("audio_input_device"), "input")
+                peak = 0.0
+                with sd.InputStream(samplerate=16000, channels=1, dtype="float32", device=dev) as st:
+                    t0 = time.time()
+                    while time.time() - t0 < 3:
+                        data, _ = st.read(1600)
+                        lv = float(np.sqrt(np.mean(data ** 2)))
+                        peak = max(peak, lv)
+                        m["level"] = min(100, int(lv * 1000))
+                ok = peak > 0.02
+                m.update(ok=ok, msg="잘 들려요" if ok else "소리가 거의 안 들려요. 다른 마이크를 고르거나 Windows 마이크 볼륨을 올려 보세요.")
+            except Exception as e:
+                m.update(ok=False, msg=f"마이크를 열 수 없어요: {str(e)[:80]}")
+            m.update(running=False, done=True, level=0)
+        threading.Thread(target=run, daemon=True).start()
+        return m
+
+    def hotkey_capture(self):
+        try:
+            import keyboard
+        except Exception:
+            return {"ok": False, "msg": "키 입력 부품이 없어요. 목록에서 골라 주세요"}
+        res = {}
+
+        def grab():
+            try:
+                res["k"] = keyboard.read_hotkey(suppress=False)
+            except Exception as e:
+                res["e"] = str(e)
+        t = threading.Thread(target=grab, daemon=True)
+        t.start()
+        t.join(6)
+        if res.get("k"):
+            return {"ok": True, "key": res["k"]}
+        return {"ok": False, "msg": "키 입력이 없었어요. 다시 해 보세요"}
+
+    def wheel_capture(self, action):
+        from wheel import describe, same
+        gw = self.hooks.get("get_wheel")
+        w = gw() if gw else None
+        if w is None or not getattr(w, "ready", True):
+            return {"ok": False, "msg": "휠·컨트롤러를 찾는 중이에요. 1~2초 뒤에 다시 눌러 주세요"}
+        if not w.ok:
+            return {"ok": False, "msg": f"휠 버튼 기능을 켤 수 없어요: {w.error}"}
+        box, ev = {}, threading.Event()
+        w.capture(lambda b: (box.update(b=b), ev.set()), timeout=7)
+        ev.wait(8)
+        b = box.get("b")
+        if not b:
+            return {"ok": False, "msg": "버튼 입력이 없었어요. 다시 해 보세요"}
+        binds = dict(self.cfg.get("wheel_buttons") or {})
+        moved = [k for k, x in binds.items() if k != action and same(x, b)]
+        for k in moved:
+            binds.pop(k)
+        binds[action] = b
+        self.cfg["wheel_buttons"] = binds
+        self.save_cfg({"wheel_buttons": binds})
+        msg = describe(b) + ("  (다른 기능에 있던 같은 버튼은 지웠어요)" if moved else "")
+        return {"ok": True, "msg": msg, "wheel": self.wheel_info()}
+
+    def wheel_clear(self, action):
+        binds = dict(self.cfg.get("wheel_buttons") or {})
+        binds.pop(action, None)
+        self.cfg["wheel_buttons"] = binds
+        self.save_cfg({"wheel_buttons": binds})
+        return self.wheel_info()
+
+    def cover_image(self, data, filename):
+        import shutil  # noqa: F401
+        from pathlib import Path
+        from paths import APP_DIR, DATA_DIR
+        ext = Path(filename or "image.png").suffix.lower()
+        if ext not in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"):
+            raise ValueError("그림 파일(png · jpg · gif · webp · bmp)만 돼요")
+        if len(data) > 25 * 1024 * 1024:
+            raise ValueError("25MB보다 작은 그림을 골라 주세요")
+        d = DATA_DIR / "cover"
+        d.mkdir(parents=True, exist_ok=True)
+        for old in d.glob("cover_image.*"):
+            old.unlink(missing_ok=True)
+        dst = d / f"cover_image{ext}"
+        dst.write_bytes(data)
+        rel = str(dst.relative_to(APP_DIR)) if dst.is_relative_to(APP_DIR) else str(dst)
+        self.cfg["cover_image"] = rel
+        self.save_cfg({"cover_image": rel})
+        return {"ok": True, "name": dst.name}
 
     # ------------------------------------------------------------ 서버
     def start(self):
@@ -203,50 +465,105 @@ class Panel:
                 self.wfile.write(body)
 
             def _host_ok(self):
-                host = (self.headers.get("Host") or "").split(":")[0]
-                return host in ("127.0.0.1", "localhost")
+                return (self.headers.get("Host") or "").split(":")[0] in ("127.0.0.1", "localhost")
+
+            def _authed(self):
+                return self._host_ok() and self.headers.get("X-Panel-Token") == panel.token
 
             def do_GET(self):
                 if not self._host_ok():
                     return self._send(403, {"error": "host"})
                 path = self.path.split("?")[0]
-                if path in ("/", "/panel"):
-                    from panel_page import PAGE
-                    return self._send(200, PAGE.replace("__TOKEN__", panel.token), "text/html; charset=utf-8")
-                if path == "/api/ping":
-                    return self._send(200, {"app": APP_ID, "version": panel.version})
-                if path == "/api/state":
-                    try:
+                try:
+                    if path in ("/", "/panel"):
+                        from panel_page import PAGE
+                        return self._send(200, PAGE.replace("__TOKEN__", panel.token), "text/html; charset=utf-8")
+                    if path == "/api/ping":
+                        return self._send(200, {"app": APP_ID, "version": panel.version})
+                    if path == "/api/state":
                         return self._send(200, panel.state())
-                    except Exception as e:
-                        return self._send(500, {"error": str(e)})
+                    # 아래는 설정 값이 담겨서 토큰 필요
+                    if not self._authed():
+                        return self._send(403, {"error": "token"})
+                    if path == "/api/settings":
+                        return self._send(200, panel.settings())
+                    if path == "/api/devices":
+                        return self._send(200, panel.devices())
+                    if path == "/api/edge_voices":
+                        return self._send(200, {"voices": panel.edge_voices()})
+                    if path == "/api/mic_level":
+                        return self._send(200, panel._mic)
+                    if path == "/api/transcripts":
+                        from glossary import recent_transcripts
+                        return self._send(200, {"rows": recent_transcripts(40)})
+                    if path == "/api/wheel":
+                        return self._send(200, panel.wheel_info())
+                except Exception as e:
+                    return self._send(500, {"error": str(e)})
                 return self._send(404, {"error": "not found"})
 
             def do_POST(self):
-                if not self._host_ok() or self.headers.get("X-Panel-Token") != panel.token:
+                if not self._authed():
                     return self._send(403, {"error": "token"})
+                path = self.path.split("?")[0]
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > 30 * 1024 * 1024:
+                    return self._send(413, {"error": "too large"})
+                raw = self.rfile.read(n) if n else b""
+                if path == "/api/cover_image":
+                    try:
+                        from urllib.parse import unquote
+                        return self._send(200, panel.cover_image(raw, unquote(self.headers.get("X-Filename") or "")))
+                    except Exception as e:
+                        return self._send(400, {"error": str(e)})
                 try:
-                    n = int(self.headers.get("Content-Length") or 0)
-                    data = json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
+                    data = json.loads(raw.decode("utf-8") or "{}") if raw else {}
                 except Exception:
                     return self._send(400, {"error": "json"})
-                path = self.path.split("?")[0]
+                m = panel.ov.modes
                 try:
                     if path == "/api/overlay":
                         oid, act = data.get("id"), data.get("action", "cycle")
-                        m = panel.ov.modes
                         if act == "cycle":
                             panel.ui.call(lambda: m.cycle(oid))
                         elif act == "set":
                             panel.ui.call(lambda: m.set(oid, data.get("state")))
                         elif act == "move_all":
                             panel.ui.call(m.move_all)
+                        elif act == "cycle_all":
+                            panel.ui.call(m.cycle_all)
                         return self._send(200, {"overlays": panel.ui.call(m.list)})
-                    if path == "/api/config":
-                        return self._send(200, {"saved": panel.set_config(data)})
+                    if path == "/api/overlay_cfg":
+                        return self._send(200, panel.set_overlay_cfg(data.get("id"), data.get("values") or {}))
+                    if path == "/api/settings":
+                        return self._send(200, {"saved": panel.set_settings(data)})
+                    if path == "/api/keys":
+                        return self._send(200, {"keys": panel.set_keys(data)})
+                    if path == "/api/test_key":
+                        return self._send(200, panel.test_key(data))
+                    if path == "/api/tts_voices":
+                        return self._send(200, panel.tts_voices(data.get("engine")))
+                    if path == "/api/preview":
+                        return self._send(200, panel.preview(data))
+                    if path == "/api/mic_test":
+                        return self._send(200, panel.mic_start(data.get("device")))
+                    if path == "/api/glossary_try":
+                        from glossary import Glossary
+                        g = Glossary(dict(panel.cfg, glossary_terms=data.get("terms", panel.cfg.get("glossary_terms")),
+                                          glossary_fixes=data.get("fixes", panel.cfg.get("glossary_fixes"))))
+                        return self._send(200, {"out": g.correct(data.get("text") or "")})
+                    if path == "/api/hotkey_capture":
+                        return self._send(200, panel.hotkey_capture())
+                    if path == "/api/wheel_capture":
+                        return self._send(200, panel.wheel_capture(data.get("action")))
+                    if path == "/api/wheel_clear":
+                        return self._send(200, panel.wheel_clear(data.get("action")))
+                    if path == "/api/cover_default":
+                        panel.cfg["cover_image"] = ""
+                        panel.save_cfg({"cover_image": ""})
+                        return self._send(200, {"ok": True})
                     if path == "/api/action":
-                        name = data.get("name")
-                        fn = panel.actions.get(name)
+                        fn = panel.actions.get(data.get("name"))
                         if not fn:
                             return self._send(404, {"error": "unknown action"})
                         panel.ui.call(lambda: fn(*(data.get("args") or [])))
