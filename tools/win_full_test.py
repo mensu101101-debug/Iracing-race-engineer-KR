@@ -337,7 +337,7 @@ try:
         disk = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8-sig"))
         (ok if not pg.is_visible("#welcome") and disk.get("welcome_v05_done") is True else bad)(
             f"'다 했어요' → 닫힘 · 저장 {disk.get('welcome_v05_done')}")
-        pg.reload()
+        pg.goto(BASE + "/panel?native=1")   # 일반 브라우저 새로고침은 닫기 확인창이 떠서 전용 창처럼 엶
         pg.wait_for_timeout(2000)
         (ok if not pg.is_visible("#welcome") else bad)("다시 열어도 안내 창 안 나옴")
         navs = pg.eval_on_selector_all(".nav button[data-p]", "els=>els.map(e=>e.dataset.p)")
