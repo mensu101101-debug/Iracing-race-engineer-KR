@@ -134,6 +134,19 @@ kbd{background:#202833;border:1px solid var(--line2);border-bottom-width:2px;bor
 .offline.show{display:grid}.offline div{background:var(--card);border:1px solid var(--line2);border-radius:16px;padding:26px 30px;text-align:center;max-width:420px}
 .offline p{color:var(--muted);line-height:1.6}
 .hidden{display:none!important}
+.welcome{position:fixed;inset:0;background:rgba(5,7,10,.72);backdrop-filter:blur(3px);display:none;align-items:center;justify-content:center;z-index:50}
+.welcome.show{display:flex}
+.welcome .box{width:min(620px,92vw);background:#151a20;border:1px solid var(--accent);border-radius:16px;padding:26px 28px;box-shadow:0 0 0 4px rgba(255,117,0,.15),0 20px 60px rgba(0,0,0,.6);animation:wpop .25s ease}
+@keyframes wpop{from{transform:scale(.96);opacity:0}to{transform:none;opacity:1}}
+.welcome .tag{display:inline-block;background:var(--accent);color:#111;font-weight:800;font-size:12px;padding:3px 9px;border-radius:999px;letter-spacing:.3px}
+.welcome h2{margin:10px 0 6px;font-size:22px}
+.welcome p.lead{margin:0 0 16px;color:var(--muted);font-size:13.5px;line-height:1.55}
+.welcome .step{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;margin:8px 0;background:#10141a}
+.welcome .step.done{border-color:#2e7d4f;background:#10201a}
+.welcome .num{width:28px;height:28px;border-radius:50%;background:#232a33;display:flex;align-items:center;justify-content:center;font-weight:800;flex:none}
+.welcome .step.done .num{background:#2e7d4f;color:#fff}
+.welcome .step .t{flex:1}.welcome .step .t b{display:block;font-size:14px}.welcome .step .t span{font-size:12px;color:var(--muted)}
+.welcome .foot{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
 .closebar{position:fixed;right:18px;bottom:14px;font-size:11.5px;color:var(--dim);background:rgba(15,18,22,.85);border:1px solid var(--line);
   padding:6px 10px;border-radius:9px}
 </style>
@@ -158,6 +171,13 @@ kbd{background:#202833;border:1px solid var(--line2);border-bottom-width:2px;bor
 </div></main>
 <div class="toast" id="toast"></div>
 <div class="offline" id="offline"><div><b>프로그램이 꺼져 있어요</b><p>iRacing Race Engineer KR을 다시 실행하면 자동으로 연결돼요.<br>이 창은 닫아도 돼요.</p></div></div>
+<div class="welcome" id="welcome"><div class="box">
+<span class="tag">⚠ 처음 켰어요 · 레이스 전에 꼭!</span>
+<h2>달리기 전에 이것부터 해 주세요</h2>
+<p class="lead">오버레이 위치를 안 잡고 바로 레이스에 들어가면 화면 한가운데를 가리거나 iRacing 화면과 겹칠 수 있어요.<br>아래를 하나씩 눌러서 끝내고 달리세요. (1분이면 돼요)</p>
+<div id="wSteps"></div>
+<div class="foot"><button class="btn" id="wLater">나중에 (다음에 켤 때 또 알려줘요)</button><button class="btn accent" id="wDone">다 했어요, 다시 안 보기</button></div>
+</div></div>
 <div class="closebar" id="closebar">이 창을 닫으면 <b>오버레이와 엔지니어도 같이 꺼져요.</b> 레이스 중에는 최소화해 두세요.</div>
 
 <script>
@@ -486,11 +506,33 @@ function updateTop(){
   else{dot.className="dot wait";$("#conn").textContent="iRacing 기다리는 중"}
   updateDots();
 }
+
+const WDONE={};
+function showWelcome(){
+  const steps=[
+    ["place","오버레이 위치 잡기","누르면 이동 모드가 돼요. 오버레이를 끌어서 옮기고, 다 되면 왼쪽 '모니터에 배치'를 한 번 더 눌러 끝내요",
+      "지금 배치하기",async()=>{const r=await api("/api/overlay",{action:"move_all"});ST.overlays=r.overlays;updateDots();toast("이동 모드: 오버레이를 끌어서 옮기세요")}],
+    ["ai","AI 키 넣기","질문에 대답하려면 AI 키가 하나는 있어야 해요 (Groq 무료)","AI 키로",()=>go("ai")],
+    ["voice","목소리 · 볼륨 확인","미리듣기로 소리가 잘 나오는지, 어느 스피커로 나오는지 확인","목소리로",()=>go("voice")],
+    ["hotkeys","단축키 · 휠 버튼","질문 F5, 오버레이 F6. 휠 버튼에 연결해 두면 운전 중에 편해요","단축키로",()=>go("hotkeys")],
+    ["content","오버레이에 보일 것 고르기","각 오버레이의 '내용' · '보이기' 탭에서 보고 싶은 것만 남겨요","연료 계산기로",()=>go("fuel")]];
+  if(SET.has_key)WDONE.ai=true;
+  const box=$("#wSteps");box.innerHTML="";
+  steps.forEach(([id,t,d,b,fn],i)=>box.appendChild(h("div",{class:"step"+(WDONE[id]?" done":""),id:"ws-"+id},
+    h("div",{class:"num"},WDONE[id]?"✓":String(i+1)),h("div",{class:"t"},h("b",{},t),h("span",{},d)),
+    h("button",{class:"btn",onclick:async()=>{WDONE[id]=true;$("#ws-"+id).classList.add("done");$("#ws-"+id+" .num").textContent="✓";
+      try{await fn()}catch(e){toast("실패: "+e.message)}
+      if(id!=="place")$("#welcome").classList.remove("show")}},b))));
+  $("#welcome").classList.add("show");
+}
+$("#wLater").onclick=()=>$("#welcome").classList.remove("show");
+$("#wDone").onclick=async()=>{$("#welcome").classList.remove("show");try{await api("/api/settings",{welcome_v05_done:true});SET.values.welcome_v05_done=true}catch(e){}};
 let lastStates="";
 async function poll(){
   try{ST=await api("/api/state");$("#offline").classList.remove("show");
     if(!SET){SET=await api("/api/settings");buildNav();lastStates=JSON.stringify(ST.overlays);const want=location.hash.slice(1);
-      go(want&&([...OV.map(o=>o[0]),...PAGES.map(p=>p[0])].includes(want))?want:(SET.has_key?"fuel":"ai"))}
+      go(want&&([...OV.map(o=>o[0]),...PAGES.map(p=>p[0])].includes(want))?want:(SET.has_key?"fuel":"ai"));
+      if(!SET.values.welcome_v05_done)showWelcome()}
     updateTop();
     const sig=JSON.stringify(ST.overlays); if(sig!==lastStates){lastStates=sig;if(OV.some(o=>o[0]===CUR)&&!document.activeElement?.matches("input,select,textarea"))ovPage(CUR)}
   }catch(e){$("#offline").classList.add("show")}

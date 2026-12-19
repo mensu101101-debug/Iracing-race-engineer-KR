@@ -24,7 +24,7 @@ for _s in (sys.stdout, sys.stderr):
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 SRC = os.path.join(ROOT, "src")
 cfg = json.load(open(os.path.join(ROOT, "config.example.json"), encoding="utf-8"))
-cfg.update(setup_shown=True, check_updates=False)
+cfg.update(setup_shown=True, check_updates=False, welcome_v05_done=True)
 json.dump(cfg, open(os.path.join(SRC, "config.json"), "w", encoding="utf-8"), ensure_ascii=False)
 
 PROBLEMS = []
@@ -326,8 +326,20 @@ try:
                 req = r.request.post_data or ""
                 errors.append(f"서버 {r.status}: {r.url} 보낸 것 {req[:200]} → {body}")
         pg.on("response", on_resp)
+        post("/api/settings", {"welcome_v05_done": False})
         pg.goto(BASE + "/panel")
         pg.wait_for_timeout(2500)
+        vis = pg.is_visible("#welcome")
+        n_steps = pg.locator("#wSteps .step").count()
+        (ok if vis and n_steps == 5 else bad)(f"첫 실행 안내 창 보임: {vis} · 단계 {n_steps}개")
+        pg.click("#wDone")
+        pg.wait_for_timeout(800)
+        disk = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8-sig"))
+        (ok if not pg.is_visible("#welcome") and disk.get("welcome_v05_done") is True else bad)(
+            f"'다 했어요' → 닫힘 · 저장 {disk.get('welcome_v05_done')}")
+        pg.reload()
+        pg.wait_for_timeout(2000)
+        (ok if not pg.is_visible("#welcome") else bad)("다시 열어도 안내 창 안 나옴")
         navs = pg.eval_on_selector_all(".nav button[data-p]", "els=>els.map(e=>e.dataset.p)")
         print("  메뉴:", navs)
         clicked = 0

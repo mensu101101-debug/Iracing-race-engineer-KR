@@ -30,6 +30,7 @@ SECRET_KEYS = ["groq_api_key", "gemini_api_key", "anthropic_api_key", "openai_ap
                "typecast_api_key"]
 # 패널에서 바꿀 수 있는 일반 설정 (여기 없는 키는 무시)
 SETTINGS_KEYS = {
+    "welcome_v05_done",
     "ai_mode", "claude_model", "openai_models",
     "audio_output_device", "edge_voice", "edge_rate", "output_gain", "radio_effect", "tts_compact",
     "voice_engine", "gemini_voice", "elevenlabs_voice_id", "typecast_voice_id",
