@@ -84,7 +84,33 @@ for _ in range(40):
         break
     except Exception:
         pass
-time.sleep(3)
+time.sleep(6)
+# EXE에서 설정 창이 전용 창(WebView2)으로 떴는지
+import ctypes
+import ctypes.wintypes as wt
+u = ctypes.windll.user32
+found = []
+
+
+@ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+def _cb(h, _):
+    if u.IsWindowVisible(h):
+        b = ctypes.create_unicode_buffer(256)
+        u.GetWindowTextW(h, b, 256)
+        c = ctypes.create_unicode_buffer(64)
+        u.GetClassNameW(h, c, 64)
+        if b.value.startswith("Race Engineer KR · 설정"):
+            found.append(c.value)
+    return True
+
+
+for _ in range(20):
+    u.EnumWindows(_cb, 0)
+    if found:
+        break
+    time.sleep(1)
+native_ok = any(c.startswith("WindowsForms") for c in found)
+print("EXE 설정 창:", found, "→ 전용 창" if native_ok else "→ 전용 창 아님(실패)")
 st = json.loads(urllib.request.urlopen("http://127.0.0.1:8793/api/state", timeout=3).read()) if ok else {}
 print("오버레이:", [(o["id"], o["state"]) for o in st.get("overlays", [])])
 log = app / "data" / "console_log.txt"
@@ -95,7 +121,7 @@ p.kill()
 subprocess.run(["taskkill", "/IM", "msedge.exe", "/F"], capture_output=True)
 cfg2 = json.loads((app / "config.json").read_text(encoding="utf-8-sig"))
 print("새 버전 실행 후 단축키:", cfg2.get("hotkeys"), "v051:", cfg2.get("hotkeys_v051"))
-good = (ok and cfg2.get("groq_api_key") == "gsk_keep_me_1234" and cfg2.get("hotkeys", {}).get("ask") == "f5"
+good = (ok and native_ok and cfg2.get("groq_api_key") == "gsk_keep_me_1234" and cfg2.get("hotkeys", {}).get("ask") == "f5"
         and "strategy_push" not in cfg2.get("hotkeys", {}))
 print("결과:", "성공" if good else "실패")
 sys.exit(0 if good else 1)
