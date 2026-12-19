@@ -42,6 +42,7 @@ jobs:
           --icon assets/icon.ico
           --paths src
           --add-data "config.example.json;."
+          --add-data "RELEASE_NOTES.md;."
           --add-data "assets;assets"
           --collect-all PIL
           --collect-all webview

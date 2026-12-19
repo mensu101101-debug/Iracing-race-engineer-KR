@@ -147,6 +147,11 @@ kbd{background:#202833;border:1px solid var(--line2);border-bottom-width:2px;bor
 .welcome .step.done .num{background:#2e7d4f;color:#fff}
 .welcome .step .t{flex:1}.welcome .step .t b{display:block;font-size:14px}.welcome .step .t span{font-size:12px;color:var(--muted)}
 .welcome .foot{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
+.newsbody{max-height:58vh;overflow:auto;padding-right:6px;font-size:13.5px;line-height:1.6;color:#d6dbe2}
+.newsbody h4{margin:14px 0 4px;color:var(--accent2);font-size:14.5px}
+.newsbody ul{margin:4px 0 4px 18px;padding:0}
+.newsbody li{margin:2px 0}
+.newsbody b{color:#fff}
 .pill{display:inline-block;padding:3px 10px;border-radius:999px;background:#232a33;color:var(--accent2);font-size:12px;font-weight:700}
 .closebar{position:fixed;right:18px;bottom:14px;font-size:11.5px;color:var(--dim);background:rgba(15,18,22,.85);border:1px solid var(--line);
   padding:6px 10px;border-radius:9px}
@@ -172,6 +177,12 @@ kbd{background:#202833;border:1px solid var(--line2);border-bottom-width:2px;bor
 </div></main>
 <div class="toast" id="toast"></div>
 <div class="offline" id="offline"><div><b>프로그램이 꺼져 있어요</b><p>iRacing Race Engineer KR을 다시 실행하면 자동으로 연결돼요.<br>이 창은 닫아도 돼요.</p></div></div>
+<div class="welcome" id="news"><div class="box" style="width:min(720px,94vw)">
+<span class="tag" id="newsTag">업데이트 완료</span>
+<h2 id="newsTitle"></h2>
+<div id="newsBody" class="newsbody"></div>
+<div class="foot"><button class="btn accent" id="newsOk">확인했어요</button></div>
+</div></div>
 <div class="welcome" id="welcome"><div class="box">
 <span class="tag">⚠ 처음 켰어요 · 레이스 전에 꼭!</span>
 <h2>달리기 전에 이것부터 해 주세요</h2>
@@ -558,6 +569,21 @@ function showWelcome(){
       if(id!=="place")$("#welcome").classList.remove("show")}},b))));
   $("#welcome").classList.add("show");
 }
+function mdLite(t){            /* 릴리스 노트(간단한 마크다운) → HTML */
+  const esc=x=>x.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  const inl=x=>esc(x).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/`(.+?)`/g,"<code>$1</code>");
+  let out="",open=0;
+  for(const raw of t.split("\n")){const l=raw.replace(/\s+$/,"");const ind=raw.match(/^\s*/)[0].length;
+    if(/^###\s/.test(l)){if(open){out+="</ul>".repeat(open);open=0}out+="<h4>"+inl(l.replace(/^###\s*/,""))+"</h4>";continue}
+    const m=l.match(/^\s*-\s+(.*)$/);
+    if(m){const lvl=ind>=2?2:1;while(open<lvl){out+="<ul>";open++}while(open>lvl){out+="</ul>";open--}out+="<li>"+inl(m[1])+"</li>";continue}
+    if(open){out+="</ul>".repeat(open);open=0}
+    if(l.trim())out+="<p>"+inl(l)+"</p>"}
+  return out+"</ul>".repeat(open)}
+function showNews(n,then){
+  $("#newsTitle").textContent=n.title; $("#newsTag").textContent="업데이트 완료 · v"+n.version+" 에서 바뀐 것";
+  $("#newsBody").innerHTML=mdLite(n.body); $("#news").classList.add("show");
+  $("#newsOk").onclick=async()=>{$("#news").classList.remove("show");try{await api("/api/settings",{seen_version:n.version});SET.values.seen_version=n.version}catch(e){}if(then)then()}}
 $("#wLater").onclick=()=>$("#welcome").classList.remove("show");
 $("#wDone").onclick=async()=>{$("#welcome").classList.remove("show");try{await api("/api/settings",{welcome_v05_done:true});SET.values.welcome_v05_done=true}catch(e){}};
 let lastStates="";
@@ -565,7 +591,8 @@ async function poll(){
   try{ST=await api("/api/state");$("#offline").classList.remove("show");
     if(!SET){SET=await api("/api/settings");buildNav();lastStates=JSON.stringify(ST.overlays);const want=location.hash.slice(1);
       go(want&&([...OV.map(o=>o[0]),...PAGES.map(p=>p[0])].includes(want))?want:(SET.has_key?"fuel":"ai"));
-      if(!SET.values.welcome_v05_done)showWelcome()}
+      const afterNews=()=>{if(!SET.values.welcome_v05_done)showWelcome()};
+      if(SET.meta.whats_new)showNews(SET.meta.whats_new,afterNews); else afterNews()}
     updateTop();
     const sig=JSON.stringify(ST.overlays); if(sig!==lastStates){lastStates=sig;if(OV.some(o=>o[0]===CUR)&&!document.activeElement?.matches("input,select,textarea"))ovPage(CUR)}
   }catch(e){$("#offline").classList.add("show")}

@@ -24,7 +24,9 @@ for _s in (sys.stdout, sys.stderr):
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 SRC = os.path.join(ROOT, "src")
 cfg = json.load(open(os.path.join(ROOT, "config.example.json"), encoding="utf-8"))
-cfg.update(setup_shown=True, check_updates=False, welcome_v05_done=True)
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+from credits import VERSION as _VER
+cfg.update(setup_shown=True, check_updates=False, welcome_v05_done=True, seen_version=_VER)
 json.dump(cfg, open(os.path.join(SRC, "config.json"), "w", encoding="utf-8"), ensure_ascii=False)
 
 PROBLEMS = []
@@ -154,7 +156,7 @@ post("/api/keys", {"groq_api_key": ""})
 alive("키")
 
 print("== 5. 오버레이 4개 상태 (켜짐 · 이동 · 꺼짐 · 돌리기 · 전체)")
-ids = ["fuel", "relative", "radio", "spotter"]
+ids = ["fuel", "relative", "standings", "radio", "spotter"]
 for oid in ids:
     for s in ("off", "move", "on"):
         st, r = post("/api/overlay", {"id": oid, "action": "set", "state": s})
@@ -297,6 +299,21 @@ try:
 except Exception as e:
     bad(f"OBS 가림막 주소: {e}")
 
+print("== 10-2. iRating 예상 맞추기 (가짜 결과 파일)")
+lines = ["Start Time,Track", "2026-12-19,Test", "",
+         '"Fin Pos","Car Class ID","Team ID","Cust ID","Name","Out","Laps Comp","Old iRating","New iRating"']
+import math as _m
+_irs = [2100, 1900, 2500, 1700, 1600, 2000]
+for n, ir in enumerate(_irs):
+    lines.append(f'"{n + 1}","1","{9000 + n}","{9000 + n}","T{n}","Running","10","{ir}","{ir + 40 - n * 15}"')
+st, r = post("/api/ir_results", raw="\n".join(lines).encode(), headers={"X-Filename": "eventresult_123456789_0.csv"})
+(ok if st == 200 and r.get("ok") and r.get("filled") == 6 else bad)(f"결과 파일 넣기 → {st} {r.get('msg') or r.get('filled')}")
+st, r = get("/api/ir_status")
+(ok if st == 200 and r.get("logged", 0) >= 1 else bad)(f"iR 상태 → {r}")
+st, r = post("/api/ir_results", raw=b"garbage", headers={"X-Filename": "x.csv"})
+(ok if st == 200 and not r.get("ok") else bad)(f"이상한 파일 → {r.get('msg')}")
+post("/api/ir_reset", {})
+
 print("== 11. 동작 버튼 전부")
 for name, args in (("cover_test", [2]), ("cover_toggle", []), ("cover_toggle", []), ("mute", []), ("mute", []),
                    ("refresh", []), ("save_results", []), ("team", []), ("settings", []), ("없는동작", [])):
@@ -326,6 +343,17 @@ try:
                 req = r.request.post_data or ""
                 errors.append(f"서버 {r.status}: {r.url} 보낸 것 {req[:200]} → {body}")
         pg.on("response", on_resp)
+        # 업데이트 후 '새로 추가된 것' 알림
+        post("/api/settings", {"seen_version": "0.4.12"})
+        pg.goto(BASE + "/panel?native=1")
+        pg.wait_for_timeout(2500)
+        nv = pg.is_visible("#news")
+        body = pg.inner_text("#newsBody") if nv else ""
+        (ok if nv and "단축키" in body else bad)(f"업데이트 알림 보임: {nv} · 내용 {len(body)}자")
+        pg.click("#newsOk")
+        pg.wait_for_timeout(800)
+        disk = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8-sig"))
+        (ok if disk.get("seen_version") == _VER else bad)(f"'확인했어요' → 본 버전 저장 {disk.get('seen_version')}")
         post("/api/settings", {"welcome_v05_done": False})
         pg.goto(BASE + "/panel")
         pg.wait_for_timeout(2500)

@@ -30,7 +30,7 @@ SECRET_KEYS = ["groq_api_key", "gemini_api_key", "anthropic_api_key", "openai_ap
                "typecast_api_key"]
 # 패널에서 바꿀 수 있는 일반 설정 (여기 없는 키는 무시)
 SETTINGS_KEYS = {
-    "welcome_v05_done",
+    "welcome_v05_done", "seen_version",
     "ai_mode", "claude_model", "openai_models",
     "audio_output_device", "edge_voice", "edge_rate", "output_gain", "radio_effect", "tts_compact",
     "voice_engine", "gemini_voice", "elevenlabs_voice_id", "typecast_voice_id",
@@ -133,6 +133,25 @@ def try_existing(port, data_dir):
     except Exception:
         pass
     return False
+
+
+def whats_new(version):
+    """RELEASE_NOTES.md에서 이번 버전 부분만 (업데이트 후 '새로 추가된 것' 알림)."""
+    try:
+        from paths import resource
+        text = resource("RELEASE_NOTES.md").read_text(encoding="utf-8")
+    except Exception:
+        return None
+    head = f"## iRacing Race Engineer KR v{version}"
+    i = text.find(head)
+    if i < 0:
+        return None
+    j = text.find("\n---", i)
+    body = text[i:j if j > 0 else None].strip()
+    lines = body.splitlines()
+    title = lines[0].lstrip("# ").strip()
+    rest = [l for l in lines[1:] if not l.startswith("제작:") and "버그 제보" not in l]
+    return {"version": version, "title": title, "body": "\n".join(rest).strip()}
 
 
 def mask(v):
@@ -397,6 +416,7 @@ class Panel:
                 "items": {k: v for k, v in ovcfg.ITEMS.items()},
                 "cover_url": f"http://127.0.0.1:{cfg_get(c, 'cover_port')}/cover",
                 "overlay_urls": {},
+                "whats_new": whats_new(self.version) if str(c.get("seen_version") or "") != self.version else None,
             },
         }
 

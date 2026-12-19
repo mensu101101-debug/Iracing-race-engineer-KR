@@ -22,7 +22,13 @@ from engine import Engine          # noqa: E402
 from voice import Voice            # noqa: E402
 
 
+FRESH_INSTALL = [False]
+
+
 def load_config():
+    from paths import APP_DIR as _AD
+    if not (_AD / "config.json").exists():
+        FRESH_INSTALL[0] = True                  # 처음 설치 → '새로 추가된 것' 알림 대신 처음 안내
     cfg = json.loads(ensure_config().read_text(encoding="utf-8-sig"))
     # 예전 버전에서 만든 config.json에는 새로 생긴 설정이 없을 수 있음 → 기본값으로 채움 (파일은 안 바꿈)
     try:
@@ -218,6 +224,14 @@ def main():
         return
 
     cfg = migrate_hotkeys(load_config())
+    if FRESH_INSTALL[0] or not cfg.get("seen_version"):
+        # 처음 설치면 이번 버전은 본 것으로. 예전 버전에서 업데이트(seen_version 없음)면 알림을 보여 주도록 표시
+        if FRESH_INSTALL[0]:
+            from paths import update_config as _uc
+            _uc({"seen_version": VERSION})
+            cfg["seen_version"] = VERSION
+        else:
+            cfg["seen_version"] = "0.4"
     start_console_log()
     # 이미 켜져 있으면: 그 프로그램의 설정 패널만 열고 끝 (팀 테스트로 한 PC에 두 개 띄울 때는 빼고)
     if not args.team_port:
