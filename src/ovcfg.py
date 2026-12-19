@@ -43,9 +43,13 @@ STANDINGS_ON = {"pos", "class_bar", "num", "flag", "name", "lic", "ir", "car", "
 CLASS_ITEMS = [("cls_name", "클래스 이름"), ("cls_count", "클래스 대수"), ("cls_sof", "클래스 SOF (평균 iRating)"),
                ("cls_fill", "채움 선"), ("cls_best", "클래스 베스트 랩")]
 CLASS_ON = {"cls_name", "cls_count", "cls_sof", "cls_fill"}
+HEADER_ITEMS = [("title", "제목 (STANDINGS)"), ("s_name", "세션 이름"), ("s_type", "세션 종류 (레이스 · 퀄리 · 연습)"),
+                ("time_left", "남은 시간"), ("laps_left", "남은 랩"), ("my_ir", "내 iRating (+ 예상 변화)"),
+                ("inc", "내 인시던트")]
+HEADER_ON = {"title", "s_type", "time_left", "laps_left", "my_ir", "inc"}
 
 ITEMS = {"relative": RELATIVE_ITEMS, "fuel": FUEL_ITEMS, "standings": STANDINGS_ITEMS,
-         "standings:class": CLASS_ITEMS}
+         "standings:class": CLASS_ITEMS, "standings:header": HEADER_ITEMS}
 
 
 def _content(items, on):
@@ -71,6 +75,7 @@ DEFAULTS = {
                   "name_width": 150, "team_width": 150,
                   "content": _content(STANDINGS_ITEMS, STANDINGS_ON),
                   "class_header": _content(CLASS_ITEMS, CLASS_ON),
+                  "header_items": _content(HEADER_ITEMS, HEADER_ON),
                   "header_title": True, "header_session": True},
     "spotter": {"scale": 100, "opacity": 75,
                 "show_driving": True, "show_garage": False, "show_spectating": False, "show_disconnected": False,
@@ -98,7 +103,7 @@ def get(cfg, oid):
     if "opacity" not in saved and cfg.get("overlay_alpha"):
         d["opacity"] = int(round(float(cfg["overlay_alpha"]) * 100))
     for k, v in saved.items():
-        if k in ("content", "class_header") and isinstance(v, list) and k in d:
+        if k in ("content", "class_header", "header_items") and isinstance(v, list) and k in d:
             default_order = [it["id"] for it in d[k]]
             known = {it["id"]: it for it in d[k]}
             merged = []
@@ -163,8 +168,9 @@ def clean(oid, values):
             continue
         b = base[k]
         try:
-            if k in ("content", "class_header"):
-                ids = {i for i, _ in ITEMS.get(oid if k == "content" else oid + ":class", [])}
+            if k in ("content", "class_header", "header_items"):
+                sub = {"content": oid, "class_header": oid + ":class", "header_items": oid + ":header"}[k]
+                ids = {i for i, _ in ITEMS.get(sub, [])}
                 out[k] = [{"id": it["id"], "on": bool(it.get("on")), **{s: bool(it.get(s, True)) for s in SESSIONS}}
                           for it in v if isinstance(it, dict) and it.get("id") in ids]
             elif isinstance(b, bool):

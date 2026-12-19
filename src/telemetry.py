@@ -92,6 +92,7 @@ class IRacingReader:
             si = self.ir["SessionInfo"] or {}
             for s in si.get("Sessions", []):
                 meta["sessions"][s.get("SessionNum")] = s.get("SessionType")
+                meta.setdefault("session_names", {})[s.get("SessionNum")] = s.get("SessionName")
             meta["subsession_id"] = w.get("SubSessionID")
             meta["incident_limit"] = _incident_limit((w.get("WeekendOptions") or {}).get("IncidentLimit"))
             meta["team_racing"] = bool(w.get("TeamRacing"))
@@ -359,7 +360,7 @@ class SimReader:
         return {"track": "SIM - Nurburgring Combined", "car": "Ferrari 296 GT3 (SIM)",
                 "track_length_m": self.TRACK_M, "tank_l": self.TANK_L,
                 "sectors": [0.0, 0.33, 0.66], "drivers": self.drivers, "player_idx": 0,
-                "incident_limit": 17,
+                "incident_limit": 17, "session_names": {0: "RACE"},
                 "grid": {i: {"pos": (i * 5) % 16 + 1, "class_pos": (i * 3) % 6 + 1} for i in self.drivers}}
 
     def request_pit(self, add_l):

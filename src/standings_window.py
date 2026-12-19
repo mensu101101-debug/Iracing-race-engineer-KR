@@ -21,7 +21,7 @@ POS_FILE = DATA_DIR / "standings_pos.json"
 ROW_H = {"compact": 19, "normal": 23, "wide": 28}
 # 칸: id → (폭 px, 정렬, 칸 이름)
 COLS = {"pos": (26, "e", "P"), "class_bar": (6, "w", ""), "num": (34, "e", "#"), "flag": (28, "c", "국가"),
-        "team": (None, "w", "팀"), "lic": (50, "c", "SR"), "ir": (44, "e", "iR"), "ir_delta": (38, "e", "±iR"),
+        "team": (None, "w", "팀"), "lic": (50, "c", "SR"), "ir": (40, "e", "iR"), "ir_delta": (38, "w", "±iR"),
         "car": (74, "w", "차"), "interval": (52, "e", "앞차"), "last": (64, "e", "지난 랩"),
         "best": (64, "e", "베스트"), "tire": (48, "c", "타이어"), "name": (None, "w", "이름"),
         "gap": (56, "e", "선두"), "lap_delta": (34, "e", "랩"), "pit": (36, "c", "피트"),
@@ -205,23 +205,29 @@ class StandingsWindow:
                 w = oc.get("team_width", 150)
             widths.append(w * k)
         gapx = 6 * k
-        W = pad * 2 + sum(widths) + gapx * (len(cols) - 1)
+        # iR 예상 변화는 iRating 바로 옆에 붙임
+        gaps = [2 * k if (c == "ir_delta" and n and cols[n - 1] == "ir") else gapx for n, c in enumerate(cols)]
+        W = pad * 2 + sum(widths) + sum(gaps[1:])
         W = max(W, 260 * k)
         cv.delete("all")
         bg, text, label, acc = T.c("bg"), T.c("text"), T.c("label"), T.c("accent")
         y = pad
-        if oc.get("header_title") or oc.get("header_session"):
-            if oc.get("header_title"):
-                cv.create_text(pad, y + 9 * k, text="STANDINGS", anchor="w", fill=acc, font=F(9, "bold"))
-            if oc.get("header_session"):
-                t = str(s.get("session_type") or "")
-                if data and data["classes"]:
-                    t += f" · {sum(c['count'] for c in data['classes'])}대"
-                cv.create_text(W - pad, y + 9 * k, text=t, anchor="e", fill=label, font=F(8))
+        hitems = self._header_items(oc, s, data)
+        if hitems:
+            x = pad
+            for n_, (t, col, bold) in enumerate(hitems):
+                if n_ and hitems[n_ - 1][0].startswith("iR ") and t[:1] in "+-":
+                    x -= 8 * k                                   # 예상 변화는 내 iRating 바로 옆
+                tid = cv.create_text(x, y + 9 * k, text=t, anchor="w", fill=col, font=F(9 if bold else 8,
+                                                                                     "bold" if bold else "normal"))
+                x = cv.bbox(tid)[2] + 12 * k
+            W = max(W, x + pad)
             y += 22 * k
         if oc.get("column_names"):
             x = pad
-            for c, w in zip(cols, widths):
+            for n_, (c, w) in enumerate(zip(cols, widths)):
+                if n_:
+                    x += gaps[n_] - gapx
                 _, a, n = COLS[c]
                 ax = {"e": x + w, "c": x + w / 2, "w": x}[a]
                 cv.create_text(ax, y + 7 * k, text=n, anchor={"e": "e", "c": "center", "w": "w"}[a], fill=label,
@@ -285,7 +291,9 @@ class StandingsWindow:
                             chg = pv[2]
                     x = pad
                     cy = top + rh / 2
-                    for c, w in zip(cols, widths):
+                    for n_, (c, w) in enumerate(zip(cols, widths)):
+                        if n_:
+                            x += gaps[n_] - gapx
                         _, a, n = COLS[c]
                         if c == "flag":
                             img = flags.image(r.get("flag"), rh * 0.55)
@@ -339,6 +347,55 @@ class StandingsWindow:
         cv.create_text(pad, y + 7 * k, text=self.credit, anchor="w", fill="#5A5A5A", font=F(6))
         y += 14 * k
         cv.configure(width=int(W), height=int(y))
+
+    def _header_items(self, oc, s, data):
+        """헤더에 보일 것: [(글자, 색, 굵게)] — 설정 패널 '헤더' 탭에서 고름."""
+        T = self.T
+        meta = (self.engine.view() or {}).get("meta") or {}
+        kind = ovcfg.session_kind(s.get("session_type"))
+        ids = [it["id"] for it in oc.get("header_items", []) if it.get("on") and it.get(kind, True)]
+        out = []
+        for hid in ids:
+            if hid == "title":
+                out.append(("STANDINGS", T.c("accent"), True))
+            elif hid == "s_name":
+                nm = (meta.get("session_names") or {}).get(s.get("session_num"))
+                if nm:
+                    out.append((str(nm), T.c("text"), False))
+            elif hid == "s_type" and s.get("session_type"):
+                out.append((str(s["session_type"]), T.c("good"), False))
+            elif hid == "time_left":
+                tr = s.get("time_remain")
+                if tr is not None and 0 <= tr < 360000:
+                    h, rem = divmod(int(tr), 3600)
+                    m, sec_ = divmod(rem, 60)
+                    out.append((f"⏱ {h}:{m:02d}:{sec_:02d}" if h else f"⏱ {m}:{sec_:02d}", T.c("text"), False))
+            elif hid == "laps_left":
+                lr = s.get("laps_remain")
+                if lr is not None:
+                    out.append((f"남은 {lr}랩", T.c("text"), False))
+            elif hid == "my_ir":
+                me = None
+                for cl in (data or {}).get("classes", []):
+                    for r in cl["all"]:
+                        if r["me"]:
+                            me = r
+                if me and me.get("ir"):
+                    dl = me.get("ir_delta")
+                    out.append((f"iR {me['ir']}", T.c("text"), False))
+                    if dl:
+                        out.append(((f"+{dl}" if dl > 0 else str(dl)), "#35C46A" if dl > 0 else "#FF4D4D", True))
+            elif hid == "inc":
+                n = s.get("incidents")
+                if n is not None:
+                    lim = meta.get("incident_limit")
+                    col = T.c("text")
+                    if lim and lim - n <= 4:
+                        col = T.c("bad")
+                    elif lim and lim - n <= 8:
+                        col = T.c("accent")
+                    out.append((f"{n}x" + (f" / {lim}" if lim else ""), col, False))
+        return out
 
     @staticmethod
     def _fit(t, font, w):

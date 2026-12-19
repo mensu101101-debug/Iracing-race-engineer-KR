@@ -251,7 +251,7 @@ function ovPage(id){
   const tb=h("div",{class:"tabs"}); tabs.forEach(([t,n])=>tb.appendChild(h("button",{class:t===cur?"on":"",onclick:()=>{TAB[id]=t;ovPage(id)}},n)));
   page.appendChild(tb);
   const body=h("div",{}); page.appendChild(body);
-  ({layout:tabLayout,vis:tabVis,general:tabGeneral,content:tabContent,header:tabHeader,classh:(b,i,o)=>tabContent(b,i,o,"class_header")})[cur](body,id,oc);
+  ({layout:tabLayout,vis:tabVis,general:tabGeneral,content:tabContent,header:id==="standings"?(b,i,o)=>tabContent(b,i,o,"header_items"):tabHeader,classh:(b,i,o)=>tabContent(b,i,o,"class_header")})[cur](body,id,oc);
 }
 function tabLayout(b,id,oc){
   const x=h("input",{class:"in num",type:"number",value:oc.x??0}), y=h("input",{class:"in num",type:"number",value:oc.y??0});
@@ -311,7 +311,7 @@ function tabGeneral(b,id,oc){
   }
 }
 function tabContent(b,id,oc,key="content"){
-  const names=Object.fromEntries(SET.meta.items[key==="content"?id:id+":class"]);
+  const names=Object.fromEntries(SET.meta.items[{content:id,class_header:id+":class",header_items:id+":header"}[key]]);
   const rows=oc[key].map(x=>({...x}));
   const tbl=h("table",{class:"tbl"});
   tbl.appendChild(h("tr",{},h("th",{}),h("th",{}),h("th",{},"줄 순서 · 끌어서 바꾸기"),h("th",{class:"c"},"레이스"),h("th",{class:"c"},"퀄리"),h("th",{class:"c"},"연습")));
