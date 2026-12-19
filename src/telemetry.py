@@ -74,6 +74,8 @@ class IRacingReader:
             max_pct = di.get("DriverCarMaxFuelPct") or 1.0
             if max_l:
                 meta["tank_l"] = float(max_l) * float(max_pct)
+            meta["tire_types"] = {t.get("TireIndex"): t.get("TireCompoundType")
+                                  for t in (di.get("DriverTires") or []) if isinstance(t, dict)}
             for d in di.get("Drivers", []):
                 meta["drivers"][d.get("CarIdx")] = {
                     "name": d.get("UserName"), "car_number": d.get("CarNumber"),
@@ -83,7 +85,7 @@ class IRacingReader:
                     "irating": d.get("IRating"), "lic": d.get("LicString"),
                     "class_color": d.get("CarClassColor"), "class_short": d.get("CarClassShortName"),
                     "car_short": d.get("CarScreenNameShort") or d.get("CarScreenName"),
-                    "flag": d.get("FlairShortName") or d.get("ClubName"),
+                    "flag": d.get("FlairName") or d.get("FlairShortName") or d.get("CountryName") or d.get("ClubName"),
                 }
                 if d.get("CarIdx") == idx:
                     meta["car"] = d.get("CarScreenName")

@@ -76,6 +76,17 @@ class History:
         return self.cars.get(i) or {}
 
 
+def _is_wet(compound, meta):
+    """타이어: 드라이/웻만 구분. 차의 타이어 목록(DriverTires)에 'Wet'이 있으면 그 번호가 웻."""
+    if compound is None or compound < 0:
+        return None
+    types = meta.get("tire_types") or {}
+    t = types.get(compound)
+    if t is not None:
+        return "wet" in str(t).lower()
+    return compound >= 1 if types == {} and compound in (0, 1) else False
+
+
 def _color(c):
     if not c:
         return "#888888"
@@ -167,7 +178,7 @@ def build(s, meta, hist, oc, race=True):
                 "ir": d.get("irating"), "ir_delta": deltas.get(i), "car": d.get("car_short"),
                 "interval": interval, "gap": gap, "last": c.get("last"), "best": c.get("best"),
                 "best_of_class": bool(bests) and c.get("best") == min(bests),
-                "tire": c.get("tire"), "stint": stint, "lap_delta": laps_down, "pit": bool(c.get("pit")),
+                "tire": c.get("tire"), "wet": _is_wet(c.get("tire"), meta), "stint": stint, "lap_delta": laps_down, "pit": bool(c.get("pit")),
                 "in_box": c.get("surface") == 1, "pit_lane": pit_lane, "pit_box": box, "rel": rel,
                 "gained": gained, "black": bool(flags & 0x00010000), "avg5": _avg(h.get("laps", [])[-5:]),
                 "avg10": _avg(h.get("laps", [])[-10:]), "p2p": c.get("p2p"),

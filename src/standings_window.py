@@ -23,12 +23,12 @@ ROW_H = {"compact": 19, "normal": 23, "wide": 28}
 COLS = {"pos": (26, "e", "P"), "class_bar": (6, "w", ""), "num": (34, "e", "#"), "flag": (28, "c", "국가"),
         "team": (None, "w", "팀"), "lic": (50, "c", "SR"), "ir": (44, "e", "iR"), "ir_delta": (38, "e", "±iR"),
         "car": (74, "w", "차"), "interval": (52, "e", "앞차"), "last": (64, "e", "지난 랩"),
-        "best": (64, "e", "베스트"), "tire": (48, "c", "타이어"), "name": (None, "w", "이름"),
+        "best": (64, "e", "베스트"), "tire": (60, "c", "타이어"), "name": (None, "w", "이름"),
         "gap": (56, "e", "선두"), "lap_delta": (34, "e", "랩"), "pit": (36, "c", "피트"),
         "pit_lane": (44, "e", "피트레인"), "rel": (48, "e", "Rel"), "pit_box": (44, "e", "박스"),
         "gained": (36, "e", "±P"), "black": (22, "c", ""), "avg5": (64, "e", "5랩"),
         "avg10": (64, "e", "10랩"), "p2p": (34, "e", "P2P")}
-TIRES = {0: "D", 1: "W", 2: "S", 3: "M", 4: "H"}
+import flags
 
 
 def sec(v, plus=False, d=1):
@@ -122,7 +122,7 @@ class StandingsWindow:
         if cid == "num":
             return f"#{r['num']}" if r.get("num") else "", T.c("label"), None
         if cid == "flag":
-            return (r.get("flag") or "")[:3].upper(), T.c("label"), None
+            return "", None, None                      # 국기 그림은 draw()에서
         if cid == "team":
             return r.get("team") or r.get("name") or "", None, None
         if cid == "name":
@@ -159,9 +159,11 @@ class StandingsWindow:
         if cid == "best":
             return lap_str(r.get("best")), ("#B36BFF" if r.get("best_of_class") else None), None
         if cid == "tire":
-            t = TIRES.get(r.get("tire"), "") if r.get("tire") is not None else ""
+            wet = r.get("wet")
             st = r.get("stint")
-            return (f"{t} {st}" if t else (str(st) if st is not None else "")), T.c("label"), None
+            t = "" if wet is None else ("웻" if wet else "드라이")
+            col = "#4FC3F7" if wet else T.c("label")
+            return (f"{t} {st}" if t and st is not None else (t or (str(st) if st is not None else ""))), col, None
         if cid == "lap_delta":
             return (f"-{r['lap_delta']}" if r.get("lap_delta") else ""), T.c("label"), None
         if cid == "pit":
@@ -285,6 +287,14 @@ class StandingsWindow:
                     cy = top + rh / 2
                     for c, w in zip(cols, widths):
                         _, a, n = COLS[c]
+                        if c == "flag":
+                            img = flags.image(r.get("flag"), rh * 0.55)
+                            if img is not None:
+                                cv.create_image(x + w / 2, cy, image=img)
+                            elif r.get("flag"):
+                                cv.create_text(x + w / 2, cy, text=str(r["flag"])[:3].upper(), fill=label, font=F(7))
+                            x += w + gapx
+                            continue
                         if c == "class_bar":
                             cv.create_rectangle(x, top + 3 * k, x + 4 * k, top + rh - 3 * k, fill=r["class_color"],
                                                 outline="")
