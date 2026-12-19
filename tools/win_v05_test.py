@@ -77,6 +77,13 @@ def shot(name):
 
 
 time.sleep(4)
+# 스탠딩은 기본 꺼짐 → 확인용으로 켜고 iR 예상 변화도 켬
+post("/api/overlay", {"id": "standings", "action": "set", "state": "on"})
+_cont = [{"id": i, "on": i in ("pos", "class_bar", "num", "flag", "name", "lic", "ir", "ir_delta", "car", "interval",
+                               "last", "best", "tire")} for i in ("pos", "class_bar", "num", "flag", "name", "lic", "ir",
+                                                                  "ir_delta", "car", "interval", "last", "best", "tire")]
+post("/api/overlay_cfg", {"id": "standings", "values": {"content": _cont, "around": 2, "x": 700, "y": 60}})
+time.sleep(2)
 print("state", [(o["id"], o["state"]) for o in json.loads(urllib.request.urlopen(BASE + "/api/state").read())["overlays"]])
 print("ON  windows (제목, 폭, 높이, 클릭통과):", windows_of(app.pid))
 print("이미지 크기 제한 때문에 화면은 작게 찍음", flush=True)

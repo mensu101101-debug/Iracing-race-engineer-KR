@@ -184,7 +184,7 @@ kbd{background:#202833;border:1px solid var(--line2);border-bottom-width:2px;bor
 const TOKEN="__TOKEN__";
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 let ST=null, SET=null, CUR=null, TAB={}, DEV=null, EDGE=null;
-const OV=[["fuel","연료 계산기"],["relative","Relative"],["radio","AI 무전"],["spotter","스포터"]];
+const OV=[["fuel","엔지니어 (연료)"],["relative","Relative"],["standings","스탠딩"],["radio","AI 무전"],["spotter","스포터"]];
 const PAGES=[["ai","AI 키","M12 2l3 7h7l-5.5 4.5 2 7L12 16l-6.5 4.5 2-7L2 9h7z"],["voice","목소리 · 소리","M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"],
  ["hotkeys","단축키 · 휠 버튼","M3 7h18v10H3zM7 11h2M11 11h2M15 11h2M8 14h8"],["mic","마이크","M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3"],
  ["auto","자동 음성","M3 11h4l5-5v12l-5-5H3zM16 9a4 4 0 0 1 0 6"],["words","단어집","M4 5h16v14H4zM8 9h8M8 13h5"],
@@ -193,7 +193,7 @@ const PAGES=[["ai","AI 키","M12 2l3 7h7l-5.5 4.5 2 7L12 16l-6.5 4.5 2-7L2 9h7z"
 const SUB={ai:"질문에 대답할 AI. 무료 키 하나만 있어도 돼요",voice:"엔지니어 목소리와 스피커",hotkeys:"키보드 · Stream Deck · 휠 버튼",
  mic:"질문할 때 쓰는 마이크와 음성 인식",auto:"물어보지 않아도 엔지니어가 말할 것",words:"레이스 말을 더 잘 알아듣게",colors:"오버레이 글자 · 배경 · 클래스 색",
  cover:"방송·녹화에서만 셋업 화면 가리기",tools:"팀 모드, 결과 저장, 업데이트"};
-const OVSUB={fuel:"연료 · 전략 · 피트 · 인시던트",relative:"앞뒤 차 간격 · iRating · 라이선스",radio:"엔지니어가 한 말 자막",spotter:"옆 차 · 앞뒤 차 거리 (레이더 / 바)"};
+const OVSUB={standings:"클래스별 순위표 · 간격 · 랩타임 · iRating 예상 변화",fuel:"연료 · 전략 · 피트 · 인시던트 (카드 블록을 내용 탭에서 고름)",relative:"앞뒤 차 간격 · iRating · 라이선스",radio:"엔지니어가 한 말 자막",spotter:"옆 차 · 앞뒤 차 거리 (레이더 / 바)"};
 
 async function api(path, body, raw){
   const o = body===undefined ? {headers:{"X-Panel-Token":TOKEN}} :
@@ -244,13 +244,14 @@ function ovPage(id){
   page.appendChild(card);
   const tabs=[["layout","배치"],["vis","보이기"]];
   if(id!=="fuel") tabs.push(["general","일반"]);
-  if(id==="fuel"||id==="relative") tabs.push(["content","내용"]);
+  if(id==="fuel"||id==="relative"||id==="standings") tabs.push(["content","내용"]);
+  if(id==="standings") tabs.push(["classh","클래스 헤더"]);
   if(id!=="spotter") tabs.push(["header","헤더"]);
   const cur=TAB[id]&&tabs.some(t=>t[0]===TAB[id])?TAB[id]:"layout";
   const tb=h("div",{class:"tabs"}); tabs.forEach(([t,n])=>tb.appendChild(h("button",{class:t===cur?"on":"",onclick:()=>{TAB[id]=t;ovPage(id)}},n)));
   page.appendChild(tb);
   const body=h("div",{}); page.appendChild(body);
-  ({layout:tabLayout,vis:tabVis,general:tabGeneral,content:tabContent,header:tabHeader})[cur](body,id,oc);
+  ({layout:tabLayout,vis:tabVis,general:tabGeneral,content:tabContent,header:tabHeader,classh:(b,i,o)=>tabContent(b,i,o,"class_header")})[cur](body,id,oc);
 }
 function tabLayout(b,id,oc){
   const x=h("input",{class:"in num",type:"number",value:oc.x??0}), y=h("input",{class:"in num",type:"number",value:oc.y??0});
@@ -279,6 +280,20 @@ function tabGeneral(b,id,oc){
       item("칸 이름 보이기","맨 위에 순위 · 이름 · 간격 같은 칸 이름",sw(oc.column_names,v=>saveOv(id,{column_names:v}))),
       item("내 줄 강조","내 줄 배경색",sw(oc.highlight_me,v=>saveOv(id,{highlight_me:v}))),
       item("라이선스 SR 색","R 빨강 · D 주황 · C 노랑 · B 초록 · A 파랑 · P 검정",sw(SET.values.sr_colors!==false,v=>saveSet({sr_colors:v})))));
+  } else if(id==="standings"){
+    b.appendChild(panel(
+      item("줄 높이","",sel([["compact","좁게"],["normal","보통"],["wide","넓게"]],oc.row_height,v=>saveOv(id,{row_height:v}))),
+      item("줄 구분","줄 사이 선 · 한 줄씩 배경 번갈아",sel([["none","없음"],["lines","선"],["stripes","줄무늬"]],oc.row_sep,v=>saveOv(id,{row_sep:v}))),
+      item("위에서 몇 명","내 클래스에서 1등부터 몇 명까지 항상 보일지",stepper(oc.top_n,0,60,v=>saveOv(id,{top_n:v}))),
+      item("다른 클래스 위에서 몇 명","멀티 클래스일 때 다른 클래스는 몇 명만",stepper(oc.other_top,0,20,v=>saveOv(id,{other_top:v}))),
+      item("내 앞뒤 몇 명","위 목록과 별개로 내 앞뒤 차도 보이기",stepper(oc.around,0,20,v=>saveOv(id,{around:v}))),
+      item("순위 바뀜 표시","순위가 오르면 초록, 내리면 빨강으로 3초",sw(oc.show_changes,v=>saveOv(id,{show_changes:v}))),
+      item("내 줄 강조","내 줄 배경색",sw(oc.highlight_me,v=>saveOv(id,{highlight_me:v}))),
+      item("칸 이름 보이기","맨 위에 P · # · 이름 · 간격 같은 칸 이름",sw(oc.column_names,v=>saveOv(id,{column_names:v}))),
+      item("이름 칸 폭","'드라이버 이름'이 켜져 있을 때 (픽셀)",stepper(oc.name_width,60,400,v=>saveOv(id,{name_width:v}),5)),
+      item("팀 이름 칸 폭","'팀 이름'이 켜져 있을 때 (픽셀)",stepper(oc.team_width,60,400,v=>saveOv(id,{team_width:v}),5)),
+      item("라이선스 SR 색","R 빨강 · D 주황 · C 노랑 · B 초록 · A 파랑 · P 검정",sw(SET.values.sr_colors!==false,v=>saveSet({sr_colors:v})))));
+    b.appendChild(h("div",{class:"tip",html:"<b>iRating 예상 변화</b>는 '내용' 탭에서 켜요. 지금 순위 그대로 끝나면 몇 점 오르내리는지 초록/빨강으로 보여 줘요 (레이스에서만, iRacing 공식을 흉내 낸 근사값)."}));
   } else if(id==="radio"){
     b.appendChild(panel(item("흐려지기까지","말한 뒤 이 시간이 지나면 글자가 흐려져요 (초)",stepper(oc.fade_s,3,120,v=>saveOv(id,{fade_s:v}),1))));
   } else if(id==="spotter"){
@@ -295,12 +310,12 @@ function tabGeneral(b,id,oc){
     b.appendChild(h("div",{class:"tip",html:"빨강 = 옆에 겹쳐 있음 (몇 m 겹쳤는지) · 노랑 = 막 벗어남 (앞/뒤 몇 m).<br>iRacing은 옆 차가 '있는지'만 알려 주고 거리는 안 줘서, 차마다 트랙 위 위치로 앞뒤 거리를 계산해 합쳐요."}));
   }
 }
-function tabContent(b,id,oc){
-  const names=Object.fromEntries(SET.meta.items[id]);
-  const rows=oc.content.map(x=>({...x}));
+function tabContent(b,id,oc,key="content"){
+  const names=Object.fromEntries(SET.meta.items[key==="content"?id:id+":class"]);
+  const rows=oc[key].map(x=>({...x}));
   const tbl=h("table",{class:"tbl"});
   tbl.appendChild(h("tr",{},h("th",{}),h("th",{}),h("th",{},"줄 순서 · 끌어서 바꾸기"),h("th",{class:"c"},"레이스"),h("th",{class:"c"},"퀄리"),h("th",{class:"c"},"연습")));
-  const save=()=>saveOv(id,{content:rows},"내용을 바꿨어요");
+  const save=()=>saveOv(id,{[key]:rows},"내용을 바꿨어요");
   let drag=null;
   rows.forEach((r,i)=>{
     const tr=h("tr",{draggable:"true",class:r.on?"":"off"});
@@ -515,7 +530,7 @@ function showWelcome(){
     ["ai","AI 키 넣기","질문에 대답하려면 AI 키가 하나는 있어야 해요 (Groq 무료)","AI 키로",()=>go("ai")],
     ["voice","목소리 · 볼륨 확인","미리듣기로 소리가 잘 나오는지, 어느 스피커로 나오는지 확인","목소리로",()=>go("voice")],
     ["hotkeys","단축키 · 휠 버튼","질문 F5, 오버레이 F6. 휠 버튼에 연결해 두면 운전 중에 편해요","단축키로",()=>go("hotkeys")],
-    ["content","오버레이에 보일 것 고르기","각 오버레이의 '내용' · '보이기' 탭에서 보고 싶은 것만 남겨요","연료 계산기로",()=>go("fuel")]];
+    ["content","오버레이에 보일 것 고르기","각 오버레이의 '내용' · '보이기' 탭에서 보고 싶은 것만 남겨요 (스탠딩은 기본으로 꺼져 있어요)","엔지니어 창으로",()=>go("fuel")]];
   if(SET.has_key)WDONE.ai=true;
   const box=$("#wSteps");box.innerHTML="";
   steps.forEach(([id,t,d,b,fn],i)=>box.appendChild(h("div",{class:"step"+(WDONE[id]?" done":""),id:"ws-"+id},

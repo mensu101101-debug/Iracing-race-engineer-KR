@@ -368,7 +368,7 @@ class Panel:
                                                    "cover_bg_color", "cover_bg_opacity", "cover_image", "cover_port")},
         })
         overlays = {}
-        for oid in ("fuel", "relative", "radio", "spotter"):
+        for oid in ovcfg.ORDER:
             oc = ovcfg.get(c, oid)
             try:
                 oc.update(self.ui.call(lambda o=oid: self.ov.layout_info(o)))

@@ -175,7 +175,7 @@ class OverlayModes:
                 print(f"[오버레이] 상태 저장 실패: {e}")
 
 
-def mode_hook(win, frame, grip, T, F):
+def mode_hook(win, frame, grip, T, F, border=2, move_border=3, on_change=None):
     """이동 모드일 때: 위에 주황 안내줄 + 굵은 테두리 + 크기 손잡이. 켜짐일 때: 깔끔하게(손잡이 숨김)."""
     import tkinter as tk
     lbl = tk.Label(win, text="이동 모드 · 끌어서 옮기기 · ◢ 크기", font=F(7, "bold"),
@@ -186,15 +186,17 @@ def mode_hook(win, frame, grip, T, F):
             if st == "move":
                 lbl.configure(bg=T.c("accent"))
                 lbl.pack(side="top", fill="x", before=frame)
-                frame.configure(highlightthickness=3)
+                frame.configure(highlightthickness=move_border)
                 if grip is not None:
                     grip.place(relx=1.0, rely=1.0, anchor="se")
                     grip.lift()
             else:
                 lbl.pack_forget()
-                frame.configure(highlightthickness=2)
+                frame.configure(highlightthickness=border)
                 if grip is not None:
                     grip.place_forget()
+            if on_change:
+                on_change(st)
         except tk.TclError:
             pass
     return on_mode

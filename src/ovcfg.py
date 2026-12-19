@@ -20,13 +20,32 @@ RELATIVE_ITEMS = [
 ]
 RELATIVE_ON = {"pos", "class_bar", "num", "name", "lic", "ir", "gap"}
 
+# 엔지니어(연료) 카드 블록. 큰 블록(연료 · 막대 · 전략 · 아낄 곳)은 한 줄 전체, 나머지는 작은 칸 2개씩 나란히
 FUEL_ITEMS = [
-    ("fuel", "남은 연료"), ("avg", "소모 평균 · 5랩 · 퀄리"), ("strat", "전략"), ("target", "목표 / 지난 랩 소모"),
-    ("pit", "다음 피트"), ("stint", "스틴트"), ("save", "아낄 곳"), ("inc", "인시던트"),
+    ("fuel", "큰 숫자: 남은 연료 · 남은 랩"), ("bar", "연료 막대 (체커까지 필요한 양 표시)"), ("strat", "전략 띠"),
+    ("avg", "칸: 소모 평균 · 5랩 · 퀄리"), ("target", "칸: 목표 / 지난 랩 소모"), ("pit", "칸: 다음 피트"),
+    ("stint", "칸: 스틴트"), ("inc", "칸: 인시던트"), ("add", "칸: 피트에서 넣을 연료"), ("race", "칸: 체커까지 남은 랩"),
+    ("save", "넓은 칸: 아낄 곳"),
 ]
-FUEL_ON = {k for k, _ in FUEL_ITEMS}
+FUEL_ON = {"fuel", "bar", "strat", "avg", "target", "pit", "stint", "inc", "save"}
 
-ITEMS = {"relative": RELATIVE_ITEMS, "fuel": FUEL_ITEMS}
+# 스탠딩 (iOverlay 스탠딩과 같은 구성)
+STANDINGS_ITEMS = [
+    ("pos", "순위"), ("class_bar", "클래스 색"), ("num", "차 번호"), ("flag", "국가"), ("name", "드라이버 이름"),
+    ("lic", "라이선스 (SR 색)"), ("ir", "iRating"), ("ir_delta", "iRating 예상 변화 (지금 순위로 끝나면)"),
+    ("car", "차 브랜드"), ("interval", "앞차와 간격"), ("last", "지난 랩타임"), ("best", "가장 빠른 랩"),
+    ("tire", "타이어 / 스틴트 랩"), ("team", "팀 이름"), ("gap", "선두와 차이"), ("lap_delta", "랩 차이"),
+    ("pit", "피트 상태"), ("pit_lane", "피트레인에 있던 시간"), ("rel", "나와의 Relative 시간"),
+    ("pit_box", "피트박스에 서 있던 시간"), ("gained", "순위 변화 (출발 대비)"), ("black", "블랙 플래그"),
+    ("avg5", "5랩 평균"), ("avg10", "10랩 평균"), ("p2p", "푸시 투 패스 남은 횟수"),
+]
+STANDINGS_ON = {"pos", "class_bar", "num", "flag", "name", "lic", "ir", "car", "interval", "last", "best", "tire"}
+CLASS_ITEMS = [("cls_name", "클래스 이름"), ("cls_count", "클래스 대수"), ("cls_sof", "클래스 SOF (평균 iRating)"),
+               ("cls_fill", "채움 선"), ("cls_best", "클래스 베스트 랩")]
+CLASS_ON = {"cls_name", "cls_count", "cls_sof", "cls_fill"}
+
+ITEMS = {"relative": RELATIVE_ITEMS, "fuel": FUEL_ITEMS, "standings": STANDINGS_ITEMS,
+         "standings:class": CLASS_ITEMS}
 
 
 def _content(items, on):
@@ -45,13 +64,23 @@ DEFAULTS = {
     "radio": {"scale": 100, "opacity": 88,
               "show_driving": True, "show_garage": True, "show_spectating": True, "show_disconnected": True,
               "fade_s": 15, "header_title": True},
+    "standings": {"scale": 100, "opacity": 88,
+                  "show_driving": True, "show_garage": True, "show_spectating": True, "show_disconnected": True,
+                  "row_height": "normal", "row_sep": "lines", "top_n": 10, "other_top": 1, "around": 0,
+                  "show_changes": True, "highlight_me": True, "column_names": False,
+                  "name_width": 150, "team_width": 150,
+                  "content": _content(STANDINGS_ITEMS, STANDINGS_ON),
+                  "class_header": _content(CLASS_ITEMS, CLASS_ON),
+                  "header_title": True, "header_session": True},
     "spotter": {"scale": 100, "opacity": 75,
                 "show_driving": True, "show_garage": False, "show_spectating": False, "show_disconnected": False,
                 "style": "radar", "always_visible": True, "show_distance": True, "range_m": 10,
                 "bar_length": 260},
 }
 
-NAMES = {"fuel": "연료 계산기", "relative": "Relative", "radio": "AI 무전", "spotter": "스포터"}
+NAMES = {"fuel": "엔지니어 (연료)", "relative": "Relative", "standings": "스탠딩", "radio": "AI 무전",
+         "spotter": "스포터"}
+ORDER = ["fuel", "relative", "standings", "radio", "spotter"]
 
 
 def get(cfg, oid):
@@ -69,16 +98,22 @@ def get(cfg, oid):
     if "opacity" not in saved and cfg.get("overlay_alpha"):
         d["opacity"] = int(round(float(cfg["overlay_alpha"]) * 100))
     for k, v in saved.items():
-        if k == "content" and isinstance(v, list):
-            known = {it["id"]: it for it in d["content"]}
+        if k in ("content", "class_header") and isinstance(v, list) and k in d:
+            default_order = [it["id"] for it in d[k]]
+            known = {it["id"]: it for it in d[k]}
             merged = []
             for it in v:
                 if isinstance(it, dict) and it.get("id") in known:
                     base = known.pop(it["id"])
                     base.update({kk: bool(it[kk]) for kk in ("on",) + SESSIONS if kk in it})
                     merged.append(base)
-            merged += list(known.values())          # 새로 생긴 항목은 끝에
-            d["content"] = merged
+            for nid, base in known.items():         # 새로 생긴 항목은 기본 순서에서 바로 앞 항목 뒤에
+                i = default_order.index(nid)
+                prev = next((default_order[j] for j in range(i - 1, -1, -1)
+                             if any(m["id"] == default_order[j] for m in merged)), None)
+                pos = next((n + 1 for n, m in enumerate(merged) if m["id"] == prev), 0)
+                merged.insert(pos, base)
+            d[k] = merged
         else:
             d[k] = v
     return d
@@ -128,18 +163,22 @@ def clean(oid, values):
             continue
         b = base[k]
         try:
-            if k == "content":
-                ids = {i for i, _ in ITEMS.get(oid, [])}
+            if k in ("content", "class_header"):
+                ids = {i for i, _ in ITEMS.get(oid if k == "content" else oid + ":class", [])}
                 out[k] = [{"id": it["id"], "on": bool(it.get("on")), **{s: bool(it.get(s, True)) for s in SESSIONS}}
                           for it in v if isinstance(it, dict) and it.get("id") in ids]
             elif isinstance(b, bool):
                 out[k] = bool(v)
             elif isinstance(b, int):
                 lo, hi = {"scale": (50, 250), "opacity": (20, 100), "ahead": (0, 8), "behind": (0, 8),
-                          "fade_s": (3, 120), "range_m": (6, 20), "bar_length": (120, 600)}.get(k, (-99999, 99999))
+                          "fade_s": (3, 120), "range_m": (6, 20), "bar_length": (120, 600),
+                          "top_n": (0, 60), "other_top": (0, 20), "around": (0, 20), "name_width": (60, 400),
+                          "team_width": (60, 400)}.get(k, (-99999, 99999))
                 out[k] = max(lo, min(hi, int(v)))
             elif k == "style":
                 out[k] = v if v in ("radar", "bar") else "radar"
+            elif k == "row_sep":
+                out[k] = v if v in ("none", "lines", "stripes") else "lines"
             elif k == "row_height":
                 out[k] = v if v in ("compact", "normal", "wide") else "normal"
             else:

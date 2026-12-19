@@ -1,0 +1,342 @@
+# -*- coding: utf-8 -*-
+"""스탠딩 창: 클래스별 순위표 (iOverlay 스탠딩과 같은 구성).
+설정 패널 → 스탠딩:
+  일반       : 줄 높이 · 줄 구분(선/줄무늬) · 위에서 몇 명 · 다른 클래스 몇 명 · 내 앞뒤 몇 명 ·
+               순위 바뀜 표시 · 내 줄 강조 · 칸 이름 · 이름/팀 칸 폭
+  내용       : 보일 칸 · 순서 · 레이스/퀄리/연습별
+  클래스 헤더 : 클래스 이름 · 대수 · SOF · 채움 선 · 클래스 베스트 랩
+  헤더       : 제목 · 세션"""
+
+import json
+import time
+import tkinter as tk
+
+import ovcfg
+import standings as stmod
+from paths import DATA_DIR
+from relative_window import LIC_COLORS, lap_str, lic_parts
+from theme import Themed
+
+POS_FILE = DATA_DIR / "standings_pos.json"
+ROW_H = {"compact": 19, "normal": 23, "wide": 28}
+# 칸: id → (폭 px, 정렬, 칸 이름)
+COLS = {"pos": (26, "e", "P"), "class_bar": (6, "w", ""), "num": (34, "e", "#"), "flag": (28, "c", "국가"),
+        "team": (None, "w", "팀"), "lic": (50, "c", "SR"), "ir": (44, "e", "iR"), "ir_delta": (38, "e", "±iR"),
+        "car": (74, "w", "차"), "interval": (52, "e", "앞차"), "last": (64, "e", "지난 랩"),
+        "best": (64, "e", "베스트"), "tire": (48, "c", "타이어"), "name": (None, "w", "이름"),
+        "gap": (56, "e", "선두"), "lap_delta": (34, "e", "랩"), "pit": (36, "c", "피트"),
+        "pit_lane": (44, "e", "피트레인"), "rel": (48, "e", "Rel"), "pit_box": (44, "e", "박스"),
+        "gained": (36, "e", "±P"), "black": (22, "c", ""), "avg5": (64, "e", "5랩"),
+        "avg10": (64, "e", "10랩"), "p2p": (34, "e", "P2P")}
+TIRES = {0: "D", 1: "W", 2: "S", 3: "M", 4: "H"}
+
+
+def sec(v, plus=False, d=1):
+    if v is None:
+        return ""
+    if plus:
+        return f"+{v:.{d}f}" if v >= 0 else f"{v:.{d}f}"
+    return f"{v:.{d}f}"
+
+
+class StandingsWindow:
+    def __init__(self, master, engine, cfg, menu):
+        self.engine, self.cfg, self.menu = engine, cfg, menu
+        self.T = T = Themed(cfg)
+        from scaling import ScaledFonts, load_layout, proportional_grip
+        self.F = F = ScaledFonts(load_layout("standings").get("scale", 1.0))
+        self.win = win = tk.Toplevel(master)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.attributes("-alpha", 0.88)
+        T.reg(win, bg="bg")
+        sw = master.winfo_screenwidth()
+        x, y = sw - 620, 80
+        try:
+            pos = json.loads(POS_FILE.read_text())
+            x, y = pos["x"], pos["y"]
+        except Exception:
+            pass
+        win.geometry(f"+{x}+{y}")
+        self.frame = frame = T.reg(tk.Frame(win, highlightthickness=2), bg="bg", highlightbackground="accent")
+        frame.pack()
+        self.cv = tk.Canvas(frame, width=400, height=200, highlightthickness=0, bd=0)
+        T.reg(self.cv, bg="bg")
+        self.cv.pack(padx=0, pady=0)
+        self.hist = stmod.History()
+        self.prev_pos = {}           # 순위 바뀜 표시용 {idx: (순위, 바뀐 시각, +/-)}
+        self.state = "off"
+        self._drag = (0, 0)
+        self.grip = proportional_grip(win, frame, F, "standings", T.c("bg"), T.c("label"))
+        T.reg(self.grip, bg="bg", fg="label")
+        from credits import SHORT
+        self.credit = SHORT
+        for w in (win, frame, self.cv):
+            w.bind("<ButtonPress-1>", self._start_move)
+            w.bind("<B1-Motion>", self._move)
+            w.bind("<ButtonRelease-1>", self._save_pos)
+            w.bind("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root))
+        win.after(300, self.refresh)
+
+    # ------------------------------------------------------------ 창 조작
+    def _start_move(self, e):
+        self._drag = (e.x_root - self.win.winfo_x(), e.y_root - self.win.winfo_y())
+
+    def _move(self, e):
+        self.win.geometry(f"+{e.x_root - self._drag[0]}+{e.y_root - self._drag[1]}")
+
+    def _save_pos(self, _e):
+        try:
+            POS_FILE.parent.mkdir(exist_ok=True)
+            POS_FILE.write_text(json.dumps({"x": self.win.winfo_x(), "y": self.win.winfo_y()}))
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------ 그리기
+    def refresh(self):
+        try:
+            self._refresh()
+        except Exception as e:
+            print(f"[스탠딩] {e}")
+        self.win.after(250, self.refresh)
+
+    def _refresh(self):
+        v = self.engine.view()
+        s, meta = v.get("state") or {}, v.get("meta") or {}
+        if s.get("cars"):
+            self.hist.update(s, meta)
+        if self.state == "off" or not self.win.winfo_viewable():
+            return
+        oc = ovcfg.get(self.cfg, "standings")
+        kind = ovcfg.session_kind(s.get("session_type"))
+        cols = ovcfg.visible_items(oc, s.get("session_type")) or ["pos", "name"]
+        heads = [it["id"] for it in oc.get("class_header", []) if it.get("on") and it.get(kind, True)]
+        data = stmod.build(s, meta, self.hist, oc, race=kind == "race") if s.get("cars") else None
+        self.draw(oc, cols, heads, data, s, kind)
+
+    def _cell(self, cid, r, kind):
+        """칸 글자, 색(None = 기본), 배경 색(배지)"""
+        T = self.T
+        if cid == "pos":
+            return str(r["pos"]), None, None
+        if cid == "num":
+            return f"#{r['num']}" if r.get("num") else "", T.c("label"), None
+        if cid == "flag":
+            return (r.get("flag") or "")[:3].upper(), T.c("label"), None
+        if cid == "team":
+            return r.get("team") or r.get("name") or "", None, None
+        if cid == "name":
+            return r.get("name") or "", None, None
+        if cid == "lic":
+            letter, sr = lic_parts(r.get("lic"))
+            if not letter:
+                return "", None, None
+            bg, fg = LIC_COLORS.get(letter, ("#444444", "#ffffff"))
+            if self.cfg.get("sr_colors") is False:
+                return f"{letter} {sr}", T.c("label"), None
+            return f"{letter} {sr}", fg, bg
+        if cid == "ir":
+            ir = r.get("ir")
+            return (f"{ir / 1000:.1f}k" if ir and ir >= 1000 else str(ir or "")), T.c("label"), None
+        if cid == "ir_delta":
+            dlt = r.get("ir_delta")
+            if dlt is None:
+                return "", None, None
+            return (f"+{dlt}" if dlt > 0 else str(dlt)), ("#35C46A" if dlt > 0 else ("#FF4D4D" if dlt < 0 else
+                                                                                 T.c("label"))), None
+        if cid == "car":
+            return r.get("car") or "", T.c("label"), None
+        if cid == "interval":
+            if r["pos"] == 1:
+                return ("선두" if kind == "race" else ""), T.c("label"), None
+            return sec(r.get("interval"), plus=kind != "race"), None, None
+        if cid == "gap":
+            if r.get("lap_delta") and kind == "race":
+                return f"+{r['lap_delta']}L", T.c("label"), None
+            return ("" if r["pos"] == 1 else sec(r.get("gap"), plus=True)), None, None
+        if cid == "last":
+            return lap_str(r.get("last")), None, None
+        if cid == "best":
+            return lap_str(r.get("best")), ("#B36BFF" if r.get("best_of_class") else None), None
+        if cid == "tire":
+            t = TIRES.get(r.get("tire"), "") if r.get("tire") is not None else ""
+            st = r.get("stint")
+            return (f"{t} {st}" if t else (str(st) if st is not None else "")), T.c("label"), None
+        if cid == "lap_delta":
+            return (f"-{r['lap_delta']}" if r.get("lap_delta") else ""), T.c("label"), None
+        if cid == "pit":
+            if r.get("in_box"):
+                return "박스", "#000000", "#FFB020"
+            return ("PIT", "#000000", "#c9d1db") if r.get("pit") else ("", None, None)
+        if cid == "pit_lane":
+            return sec(r.get("pit_lane")), T.c("label"), None
+        if cid == "pit_box":
+            return sec(r.get("pit_box")), T.c("label"), None
+        if cid == "rel":
+            return sec(r.get("rel"), plus=True), T.c("label"), None
+        if cid == "gained":
+            g = r.get("gained")
+            if not g:
+                return ("" if g is None else "0"), T.c("label"), None
+            return (f"▲{g}" if g > 0 else f"▼{-g}"), ("#35C46A" if g > 0 else "#FF4D4D"), None
+        if cid == "black":
+            return ("■" if r.get("black") else ""), "#000000", ("#ffffff" if r.get("black") else None)
+        if cid == "avg5":
+            return lap_str(r.get("avg5")), T.c("label"), None
+        if cid == "avg10":
+            return lap_str(r.get("avg10")), T.c("label"), None
+        if cid == "p2p":
+            return ("" if r.get("p2p") in (None, -1) else str(r["p2p"])), T.c("label"), None
+        return "", None, None
+
+    def draw(self, oc, cols, heads, data, s, kind):
+        F, T, cv = self.F, self.T, self.cv
+        k = F.scale
+        rh = ROW_H.get(oc.get("row_height"), 23) * k
+        pad = 8 * k
+        widths = []
+        for c in cols:
+            w, a, n = COLS[c]
+            if c == "name":
+                w = oc.get("name_width", 150)
+            elif c == "team":
+                w = oc.get("team_width", 150)
+            widths.append(w * k)
+        gapx = 6 * k
+        W = pad * 2 + sum(widths) + gapx * (len(cols) - 1)
+        W = max(W, 260 * k)
+        cv.delete("all")
+        bg, text, label, acc = T.c("bg"), T.c("text"), T.c("label"), T.c("accent")
+        y = pad
+        if oc.get("header_title") or oc.get("header_session"):
+            if oc.get("header_title"):
+                cv.create_text(pad, y + 9 * k, text="STANDINGS", anchor="w", fill=acc, font=F(9, "bold"))
+            if oc.get("header_session"):
+                t = str(s.get("session_type") or "")
+                if data and data["classes"]:
+                    t += f" · {sum(c['count'] for c in data['classes'])}대"
+                cv.create_text(W - pad, y + 9 * k, text=t, anchor="e", fill=label, font=F(8))
+            y += 22 * k
+        if oc.get("column_names"):
+            x = pad
+            for c, w in zip(cols, widths):
+                _, a, n = COLS[c]
+                ax = {"e": x + w, "c": x + w / 2, "w": x}[a]
+                cv.create_text(ax, y + 7 * k, text=n, anchor={"e": "e", "c": "center", "w": "w"}[a], fill=label,
+                               font=F(7))
+                x += w + gapx
+            y += 16 * k
+        if not data or not data["classes"]:
+            cv.create_text(pad, y + 12 * k, text="데이터 대기 중", anchor="w", fill=label, font=F(9))
+            y += 28 * k
+        else:
+            now = time.time()
+            stripe = 0
+            for ci, cl in enumerate(data["classes"]):
+                if heads and (data["multi"] or len(heads)):
+                    hy = y + 3 * k
+                    x = pad
+                    cv.create_rectangle(pad, hy + 2 * k, pad + 4 * k, hy + 16 * k, fill=cl["color"], outline="")
+                    x += 10 * k
+                    for hid in heads:
+                        if hid == "cls_name":
+                            t, col = cl["name"], cl["color"]
+                        elif hid == "cls_count":
+                            t, col = f"{cl['count']}대", label
+                        elif hid == "cls_sof":
+                            t, col = (f"SOF {cl['sof']}" if cl["sof"] else ""), label
+                        elif hid == "cls_best":
+                            t, col = (f"베스트 {lap_str(cl['best'])}" if cl["best"] else ""), "#B36BFF"
+                        else:
+                            continue
+                        if not t:
+                            continue
+                        tid = cv.create_text(x, hy + 9 * k, text=t, anchor="w", fill=col,
+                                             font=F(8, "bold" if hid == "cls_name" else "normal"))
+                        x = cv.bbox(tid)[2] + 10 * k
+                    if "cls_fill" in heads and x < W - pad:
+                        cv.create_line(x, hy + 9 * k, W - pad, hy + 9 * k, fill=cl["color"], width=max(1, int(k)))
+                    y += 22 * k
+                for r in cl["rows"]:
+                    if r is None:
+                        cv.create_text(W / 2, y + 6 * k, text="···", fill=label, font=F(8))
+                        y += 12 * k
+                        continue
+                    top = y
+                    if r["me"] and oc.get("highlight_me", True):
+                        cv.create_rectangle(pad / 2, top, W - pad / 2, top + rh, fill=self._mix(bg, acc, 0.22),
+                                            outline="")
+                    elif oc.get("row_sep") == "stripes" and stripe % 2:
+                        cv.create_rectangle(pad / 2, top, W - pad / 2, top + rh, fill=self._mix(bg, "#ffffff", 0.05),
+                                            outline="")
+                    stripe += 1
+                    # 순위 바뀜 표시 (3초)
+                    chg = None
+                    if oc.get("show_changes", True) and kind == "race":
+                        pv = self.prev_pos.get(r["idx"])
+                        if pv and pv[0] != r["pos"]:
+                            self.prev_pos[r["idx"]] = (r["pos"], now, pv[0] - r["pos"])
+                        elif not pv:
+                            self.prev_pos[r["idx"]] = (r["pos"], 0, 0)
+                        pv = self.prev_pos[r["idx"]]
+                        if now - pv[1] < 3 and pv[2]:
+                            chg = pv[2]
+                    x = pad
+                    cy = top + rh / 2
+                    for c, w in zip(cols, widths):
+                        _, a, n = COLS[c]
+                        if c == "class_bar":
+                            cv.create_rectangle(x, top + 3 * k, x + 4 * k, top + rh - 3 * k, fill=r["class_color"],
+                                                outline="")
+                            x += w + gapx
+                            continue
+                        t, col, badge = self._cell(c, r, kind)
+                        if c == "pos" and chg:
+                            col = "#35C46A" if chg > 0 else "#FF4D4D"
+                        if not col:
+                            col = acc if r["me"] else text
+                        if badge and t:
+                            cv.create_rectangle(x, top + 3 * k, x + w, top + rh - 3 * k, fill=badge, outline="")
+                        ax = {"e": x + w, "c": x + w / 2, "w": x}[a]
+                        if t:
+                            size = 10 if c in ("pos", "name", "team", "interval", "gap") else 9
+                            if c in ("lic", "pit", "tire"):
+                                size = 8
+                            font = F(size, "bold" if c in ("pos", "interval", "lic", "pit") or r["me"] else "normal")
+                            t = self._fit(t, font, w)
+                            cv.create_text(ax - (3 * k if badge and a == "e" else 0), cy, text=t,
+                                           anchor={"e": "e", "c": "center", "w": "w"}[a], fill=col, font=font)
+                        x += w + gapx
+                    y += rh
+                    if oc.get("row_sep", "lines") == "lines":
+                        cv.create_line(pad, y, W - pad, y, fill=self._mix(bg, "#ffffff", 0.08))
+                if ci < len(data["classes"]) - 1:
+                    y += 4 * k
+        cv.create_text(pad, y + 7 * k, text=self.credit, anchor="w", fill="#5A5A5A", font=F(6))
+        y += 14 * k
+        cv.configure(width=int(W), height=int(y))
+
+    @staticmethod
+    def _fit(t, font, w):
+        """칸 폭보다 길면 뒤를 자르고 … (줄바꿈 없이)"""
+        try:
+            if font.measure(t) <= w:
+                return t
+            while t and font.measure(t + "…") > w:
+                t = t[:-1]
+            return t + "…"
+        except Exception:
+            return t
+
+    @staticmethod
+    def _mix(a, b, t):
+        try:
+            a, b = a.lstrip("#"), b.lstrip("#")
+            ca = [int(a[i:i + 2], 16) for i in (0, 2, 4)]
+            cb = [int(b[i:i + 2], 16) for i in (0, 2, 4)]
+            return "#%02x%02x%02x" % tuple(round(x + (y - x) * t) for x, y in zip(ca, cb))
+        except Exception:
+            return "#333333"
+
+    def on_mode(self, st):
+        self.state = st

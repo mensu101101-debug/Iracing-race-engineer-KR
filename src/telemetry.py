@@ -82,6 +82,8 @@ class IRacingReader:
                     "hidden": d.get("CarIsPaceCar") == 1 or d.get("IsSpectator") == 1,
                     "irating": d.get("IRating"), "lic": d.get("LicString"),
                     "class_color": d.get("CarClassColor"), "class_short": d.get("CarClassShortName"),
+                    "car_short": d.get("CarScreenNameShort") or d.get("CarScreenName"),
+                    "flag": d.get("FlairShortName") or d.get("ClubName"),
                 }
                 if d.get("CarIdx") == idx:
                     meta["car"] = d.get("CarScreenName")
@@ -92,6 +94,7 @@ class IRacingReader:
             meta["incident_limit"] = _incident_limit((w.get("WeekendOptions") or {}).get("IncidentLimit"))
             meta["team_racing"] = bool(w.get("TeamRacing"))
             meta["session_results"] = session_results(si, meta["drivers"], idx)
+            meta["grid"] = start_grid(self.ir, si)
             sp = self.ir["SplitTimeInfo"] or {}
             meta["sectors"] = [float(x.get("SectorStartPct", 0)) for x in sp.get("Sectors", [])]
         except Exception:
@@ -108,7 +111,10 @@ class IRacingReader:
         return _cars_from_arrays(g("CarIdxLapDistPct", []), g("CarIdxLap", []), g("CarIdxEstTime", []),
                                  g("CarIdxOnPitRoad", []), g("CarIdxClassPosition", []),
                                  g("CarIdxTrackSurface", []),
-                                 g("CarIdxLastLapTime", []), g("CarIdxBestLapTime", []))
+                                 g("CarIdxLastLapTime", []), g("CarIdxBestLapTime", []),
+                                 extra={"opos": g("CarIdxPosition", []), "f2": g("CarIdxF2Time", []),
+                                        "tire": g("CarIdxTireCompound", []), "cflags": g("CarIdxSessionFlags", []),
+                                        "p2p": g("CarIdxP2P_Count", []), "lapc": g("CarIdxLapCompleted", [])})
 
     def snapshot(self):
         ir = self.ir
@@ -230,7 +236,20 @@ def session_results(si, drivers, my_idx):
     return out
 
 
-def _cars_from_arrays(pct, lap, est, pit, cpos, surface, last=None, best=None):
+def start_grid(ir, si):
+    """출발 순위 {차 번호(idx): 순위} — 스탠딩 '순위 변화'용. 퀄리 결과 → 없으면 레이스 첫 결과."""
+    out = {}
+    try:
+        q = (ir["QualifyResultsInfo"] or {}).get("Results") or []
+        for r in q:
+            if isinstance(r, dict) and r.get("CarIdx") is not None:
+                out[r["CarIdx"]] = {"pos": (r.get("Position") or 0) + 1, "class_pos": (r.get("ClassPosition") or 0) + 1}
+    except Exception:
+        pass
+    return out
+
+
+def _cars_from_arrays(pct, lap, est, pit, cpos, surface, last=None, best=None, extra=None):
     """차마다 트랙 위 위치(랩 %), 랩 수, 그 위치까지 예상 시간(초), 피트 여부, 클래스 순위,
     지난 랩타임·베스트 랩타임(초, 없으면 None)."""
     cars = {}
@@ -245,6 +264,8 @@ def _cars_from_arrays(pct, lap, est, pit, cpos, surface, last=None, best=None):
                    "pit": bool(pit[i]) if pit else False, "class_pos": cpos[i] if cpos else 0,
                    "last": lt if lt and lt > 0 else None, "best": bt if bt and bt > 0 else None,
                    "surface": surface[i] if surface and i < len(surface) else None}
+        for k, arr in (extra or {}).items():
+            cars[i][k] = arr[i] if arr and i < len(arr) else None
     return cars
 
 
@@ -316,7 +337,8 @@ class SimReader:
                       for i in range(1, 16)]
         self.drivers = {0: {"name": "나 (SIM)", "car_number": "7", "class_id": 1, "irating": 2350,
                             "lic": "A 3.12", "class_color": "0xffda59", "class_short": "GT3",
-                            "class_est_lap": self.LAP_S, "hidden": False}}
+                            "class_est_lap": self.LAP_S, "hidden": False, "team": "TRL Racing",
+                            "car_short": "296 GT3", "flag": "KR"}}
         for f in self.field:
             cn = cls_of(f["idx"])
             cid, ccol, _sp = classes[cn]
@@ -324,7 +346,9 @@ class SimReader:
                                       "class_id": cid, "class_short": cn, "irating": random.randint(1100, 4300),
                                       "lic": random.choice(["A", "B", "C"]) + f" {random.uniform(1, 4.99):.2f}",
                                       "class_color": ccol, "class_est_lap": self.LAP_S / classes[cn][2],
-                                      "hidden": False}
+                                      "hidden": False, "team": f"SIM 팀 {f['idx']}",
+                                      "car_short": {"GT3": "296 GT3", "GTP": "963 GTP", "GT4": "M4 GT4"}[cn],
+                                      "flag": random.choice(["KR", "JP", "US", "DE", "GB", "BR"])}
 
     def check_connection(self):
         return True
@@ -333,7 +357,8 @@ class SimReader:
         return {"track": "SIM - Nurburgring Combined", "car": "Ferrari 296 GT3 (SIM)",
                 "track_length_m": self.TRACK_M, "tank_l": self.TANK_L,
                 "sectors": [0.0, 0.33, 0.66], "drivers": self.drivers, "player_idx": 0,
-                "incident_limit": 17}
+                "incident_limit": 17,
+                "grid": {i: {"pos": (i * 5) % 16 + 1, "class_pos": (i * 3) % 6 + 1} for i in self.drivers}}
 
     def request_pit(self, add_l):
         """다음 랩 끝에 피트 (엔진이 피트 랩에 호출)."""
@@ -514,5 +539,7 @@ class SimReader:
             count[cid] = count.get(cid, 0) + 1
             stopped = i != 0 and any(f["idx"] == i and f.get("stopped_until") for f in self.field)
             out[i] = {"pct": p, "lap": lap, "est": p * self.LAP_S, "pit": pit, "class_pos": count[cid],
-                      "last": lt, "best": bt, "surface": 0 if stopped else 3}
+                      "last": lt, "best": bt, "surface": (1 if pit and i % 2 else 0) if pit else (0 if stopped else 3),
+                      "opos": len(out) + 1, "lapc": lap, "tire": 0, "cflags": 0, "p2p": None,
+                      "f2": (order[0][1] + order[0][2] - lap - p) * self.LAP_S}
         return out

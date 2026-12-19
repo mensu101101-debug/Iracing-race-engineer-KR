@@ -59,42 +59,28 @@ class Overlay:
             pass
         root.geometry(f"+{x}+{y}")
 
-        # 작게: 여백 최소, 항목 이름은 짧게, 숫자만 굵게
-        frame = F.pad(T.reg(tk.Frame(root, highlightthickness=2), bg="bg", highlightbackground="accent"),
-                      padx=6, pady=3)
+        # 대시보드 카드: 캔버스 하나에 그림 (fuel_card.py). 바깥은 투명 → 둥근 카드만 보임
+        from fuel_card import KEY
+        import sys as _sys
+        self.keyed = False
+        if _sys.platform == "win32":
+            try:
+                root.attributes("-transparentcolor", KEY)
+                self.keyed = True
+            except tk.TclError:
+                pass
+        root.configure(bg=KEY if self.keyed else T.c("bg"))
+        frame = tk.Frame(root, highlightthickness=0, bd=0, bg=KEY if self.keyed else T.c("bg"),
+                         highlightbackground=T.c("accent"))
         frame.pack()
-        self.head = head = T.reg(tk.Frame(frame), bg="bg")
-        head.grid(row=0, column=0, columnspan=2, sticky="we")
-        self.title_lbl = T.reg(tk.Label(head, text="ENGINEER", font=F(9, "bold"), padx=0, pady=0), fg="accent", bg="bg")
-        self.title_lbl.pack(side="left")
-        self.status = T.reg(tk.Label(head, text="연결 대기", font=F(8), padx=0, pady=0), fg="label", bg="bg")
-        self.status.pack(side="right", padx=(8, 0))
-        self._rows_sig = None
-
-        self.fuel_rows = {}               # id → (이름표, 값) — 설정 패널에서 보일 줄을 고름
-
-        def row(r, rid, title, size=10):
-            t = F.pad(T.reg(tk.Label(frame, text=title, font=F(8), anchor="w", padx=0, pady=0), fg="label", bg="bg"),
-                      padx=0)
-            v = T.reg(tk.Label(frame, text="—", font=F(size, "bold"), anchor="w", justify="left", padx=0, pady=0),
-                      fg="text", bg="bg")
-            self.fuel_rows[rid] = (r, t, v)
-            return v
-
-        self.v_fuel = row(1, "fuel", "연료", 11)
-        self.v_avg = row(2, "avg", "소모 평균·5랩·퀄", 9)
-        self.v_strat = row(3, "strat", "전략")
-        self.v_target = row(4, "target", "목표 / 지난")
-        self.v_pit = row(5, "pit", "피트")
-        self.v_stint = row(6, "stint", "스틴트", 9)
-        self.v_save = row(7, "save", "아낄 곳", 9)
-        self.v_inc = row(8, "inc", "인시던트", 9)
-        self.layout_rows()
+        self.cv = tk.Canvas(frame, width=300, height=200, highlightthickness=0, bd=0,
+                            bg=KEY if self.keyed else T.c("bg"))
+        self.cv.pack()
+        self._fuel_state = "on"
+        self._card = {}
         from credits import SHORT
-        T.reg(tk.Label(frame, text=SHORT, fg="#5A5A5A", font=F(6), anchor="w", padx=0, pady=0), bg="bg").grid(
-            row=20, column=0, columnspan=2, sticky="w")
-
-        for w in [root, frame, head] + list(frame.children.values()) + list(head.children.values()):
+        self._credit = SHORT
+        for w in (root, frame, self.cv):
             w.bind("<ButtonPress-1>", self._start_move)
             w.bind("<B1-Motion>", self._move)
             w.bind("<ButtonRelease-1>", self._save_pos)
@@ -134,6 +120,8 @@ class Overlay:
         self._drag = (0, 0)
         from relative_window import RelativeWindow
         self.relative = RelativeWindow(root, engine, cfg, self.menu)
+        from standings_window import StandingsWindow
+        self.standings = StandingsWindow(root, engine, cfg, self.menu)
         from radio_window import RadioWindow
         self.radio = RadioWindow(root, cfg, self.menu)
         from spotter_window import SpotterWindow
@@ -144,11 +132,16 @@ class Overlay:
         from winmode import OverlayModes, mode_hook
         self.modes = m = OverlayModes(cfg, save_cfg=update_config)
         self.frame = frame
-        m.register("fuel", "연료 계산기", root, mode_hook(root, frame, self.grip, T, F),
+        m.register("fuel", "엔지니어 (연료)", root, mode_hook(root, frame, self.grip, T, F, border=0, move_border=0,
+                                                         on_change=self._fuel_mode),
                    desc="연료 · 전략 · 피트 · 인시던트")
         rel = self.relative
         m.register("relative", "Relative", rel.win, mode_hook(rel.win, rel.frame, rel.grip, rel.T, rel.F),
                    default="on" if cfg.get("relative_enabled", True) else "off", desc="앞뒤 3대 간격 · iRating · 라이선스")
+        stw = self.standings
+        m.register("standings", "스탠딩", stw.win, mode_hook(stw.win, stw.frame, stw.grip, stw.T, stw.F,
+                                                              on_change=stw.on_mode),
+                   default="off", desc="클래스별 순위표 · iRating 예상 변화")
         rad = self.radio
         m.register("radio", "AI 무전", rad.win, mode_hook(rad.win, rad.frame, rad.grip, rad.T, rad.F),
                    default="on" if cfg.get("radio_enabled", True) else "off", desc="엔지니어가 한 말 자막")
@@ -160,33 +153,25 @@ class Overlay:
         root.after(500, self._visibility_loop)
 
     def layout_rows(self, force=False):
-        """설정 패널 '내용'·'헤더'대로 줄 순서 · 보일 줄 · 제목을 다시 배치 (바뀐 게 없으면 그대로)."""
+        """설정 패널 '내용'·'헤더' 바뀌면 다음 그리기 때 반영 (카드는 매번 새로 그림)."""
+        self._redraw()
+
+    def _fuel_mode(self, st):
+        self._fuel_state = st
+        self._redraw()
+
+    def _redraw(self):
         import ovcfg
+        from fuel_card import draw
         oc = ovcfg.get(self.cfg, "fuel")
         s = getattr(self.engine, "state", None) or {}
-        show = ovcfg.visible_items(oc, s.get("session_type")) or ["fuel"]
-        sig = (tuple(show), oc["header_title"], oc["header_session"])
-        if sig == self._rows_sig and not force:
-            return
-        self._rows_sig = sig
-        for rid, (r, t, v) in self.fuel_rows.items():
-            t.grid_forget()
-            v.grid_forget()
-        for w in self.head.winfo_children():
-            w.pack_forget()
-        if oc["header_title"] or oc["header_session"]:
-            self.head.grid(row=0, column=0, columnspan=2, sticky="we")
-            if oc["header_title"]:
-                self.title_lbl.pack(side="left")
-            if oc["header_session"]:
-                self.status.pack(side="right", padx=(8, 0))
-        else:
-            self.head.grid_forget()
-        for i, rid in enumerate(show, start=1):
-            if rid in self.fuel_rows:
-                _r, t, v = self.fuel_rows[rid]
-                t.grid(row=i, column=0, sticky="w", padx=(0, 8))
-                v.grid(row=i, column=1, sticky="w")
+        items = ovcfg.visible_items(oc, s.get("session_type")) or ["fuel"]
+        d = dict(self._card)
+        d.update(show_title=oc["header_title"], show_session=oc["header_session"], credit=self._credit)
+        try:
+            draw(self.cv, self.F, self.T, d, items, move=self._fuel_state == "move", keyed=self.keyed)
+        except tk.TclError:
+            pass
 
     # --------------------------------------------------------- 창 조작
     def _start_move(self, e):
@@ -225,82 +210,111 @@ class Overlay:
         self.root.after(250, self.refresh)
 
     def _refresh(self):
+        self._card = self._card_data()
+        self._redraw()
+
+    def _card_data(self):
+        """카드에 그릴 값 만들기 (fuel_card.draw가 그림)."""
+        T = self.T
         e = self.engine
         v = e.view()
         s, res, a, connected = v["state"], v["result"] or {}, v["averages"] or {}, v["connected"]
+        meta = v.get("meta") or {}
+        d = {"title": "엔지니어", "cells": {}}
         muted = " · 음소거" if self.voice.muted else ""
         team = ""
         if e.team_on():
             n = len(e.team.snapshot()["members"])
             team = f" · 팀 {n}명"
+        cells = d["cells"]
+        for k, lab in (("avg", "평균 · 5랩 · 퀄리"), ("target", "목표 / 지난 랩"), ("pit", "다음 피트"),
+                       ("stint", "스틴트"), ("save", "아낄 곳"), ("inc", "인시던트"), ("race", "체커까지"),
+                       ("add", "피트에서 넣을 양")):
+            cells[k] = (lab, "—", None)
         if not connected and v["source"] != "team":
-            self.status.configure(text="iRacing 대기 중" + team + muted, fg=self.T.c("label"))
-            return
+            d.update(session="iRacing 대기 중" + team + muted, session_color=T.c("label"))
+            return d
         if not v["source"]:
-            self.status.configure(text="운전 대기" + team + muted, fg=self.T.c("label"))
-            return
+            d.update(session="운전 대기" + team + muted, session_color=T.c("label"))
+            return d
         if v["source"] == "team":
-            self.status.configure(text=f"팀: {v['driver']} 주행 · {s.get('lap')}랩{muted}", fg=self.T.c("team"))
+            d.update(session=f"팀: {v['driver']} · {s.get('lap')}랩{muted}", session_color=T.c("team"))
         else:
-            self.status.configure(text=f"{s.get('session_type', '')} · {s.get('lap')}랩{team}{muted}", fg=self.T.c("good"))
+            kind = str(s.get("session_type", "") or "").upper()
+            d.update(session=f"{kind} · {s.get('lap')}랩{team}{muted}", session_color=T.c("good"))
 
         laps_left = res.get("laps_on_fuel")
-        self.v_fuel.configure(text=f"{f1(s.get('fuel'), ' L', 1)} · {f1(laps_left, '랩', 1)}")
+        fuel = s.get("fuel")
+        d["fuel_txt"] = "—" if fuel is None else f"{fuel:.1f}"
+        d["laps_txt"] = "—" if laps_left is None else f"{laps_left:.1f}"
+        tank = meta.get("tank_l")
+        if fuel is not None and tank:
+            d["fuel_frac"] = fuel / tank
         live_src = str(a.get("avg_source") or "").startswith("실시간")
-        self.v_avg.configure(text=f"{f1(a.get('avg'))}{' 추정' if live_src else ''} · {f1(a.get('last5'))} · {f1(a.get('quali'))}")
-        self._show_incidents(s, v.get("meta") or {})
+        cells["avg"] = ("평균 · 5랩 · 퀄리" + (" (추정)" if live_src else ""),
+                        f"{f1(a.get('avg'))}  {f1(a.get('last5'))}  {f1(a.get('quali'))}", None)
+        cells["inc"] = self._incidents(s, meta)
 
         if not res.get("ok"):
-            self.v_strat.configure(text=res.get("reason", "계산 중"), fg=self.T.c("label"))
-            for v in (self.v_target, self.v_pit, self.v_stint, self.v_save):
-                v.configure(text="—", fg=self.T.c("text"))
+            d.update(strat_txt=res.get("reason", "계산 중"), strat_hot=False, strat_mode="")
+            return d
+        p = res["plan"]
+        d.update(strat_txt=p["name"], strat_mode="수동" if v["selected"] else "자동",
+                 strat_hot=p["saving_per_lap"] > 0)
+        avg = a.get("avg")
+        remain = res.get("remain_laps")
+        if tank and avg and remain is not None:
+            d["need_frac"] = (remain * avg) / tank
+            if fuel is not None and fuel >= remain * avg:
+                d["bar_color"] = T.c("good")            # 이대로 체커까지 감
+        last = a.get("last_lap")
+        last_used = last["fuel_used"] if last and last.get("valid") else None
+        color = None
+        if last_used is not None:
+            color = T.c("good") if last_used <= p["target_per_lap"] + 0.03 else T.c("bad")
+        cells["target"] = ("목표 / 지난 랩", f"{f1(p['target_per_lap'])} / {f1(last_used)}", color)
+        if p["next_pit_lap"]:
+            after = p["next_pit_lap"] - (s.get("lap") or 0)
+            cells["pit"] = ("다음 피트", "이번 랩" if after <= 0 else f"{p['next_pit_lap']}랩 · {after}랩 뒤",
+                            T.c("accent") if after <= 1 else None)
+            cells["add"] = ("피트에서 넣을 양", f"{p['fuel_to_add']:.0f} L", None)
         else:
-            p = res["plan"]
-            mode = "수동" if v["selected"] else "자동"
-            self.v_strat.configure(text=f"{p['name']} [{mode}]", fg=self.T.c("accent") if p["saving_per_lap"] > 0 else self.T.c("text"))
-            last = a.get("last_lap")
-            last_used = last["fuel_used"] if last and last.get("valid") else None
-            color = self.T.c("text")
-            if last_used is not None:
-                color = self.T.c("good") if last_used <= p["target_per_lap"] + 0.03 else self.T.c("bad")
-            self.v_target.configure(text=f"{f1(p['target_per_lap'])} / {f1(last_used)}", fg=color)
-            if p["next_pit_lap"]:
-                after = p["next_pit_lap"] - (s.get("lap") or 0)
-                when = "이번 랩" if after <= 0 else f"{after}랩 뒤 ({p['next_pit_lap']}랩)"
-                self.v_pit.configure(text=f"{when} · {p['fuel_to_add']:.0f} L", fg=self.T.c("text"))
-            else:
-                self.v_pit.configure(text="없음", fg=self.T.c("text"))
-            self.v_stint.configure(text=" / ".join(str(x) for x in p["stints"]) + f"  (체커 {res['final_lap']})")
-            w = res.get("where_to_save")
-            if p["saving_per_lap"] <= 0:
-                self.v_save.configure(text="—")
-            elif w:
-                txt = " · ".join(f"{z['name']} {z['meters']}m" for z in w["zones"][:3])
-                self.v_save.configure(text=txt + ("" if w["enough"] else " …"))
-            else:
-                self.v_save.configure(text="데이터 모으는 중")
+            cells["pit"] = ("다음 피트", "없음 (끝까지)", T.c("good"))
+            cells["add"] = ("피트에서 넣을 양", "—", None)
+        cells["stint"] = ("스틴트 (랩)", " / ".join(str(x) for x in p["stints"]), None)
+        if res.get("final_lap"):
+            left = max(0, res["final_lap"] - (s.get("lap") or 0))
+            cells["race"] = ("체커까지", f"{left}랩 (체커 {res['final_lap']}랩)", None)
+        w = res.get("where_to_save")
+        if p["saving_per_lap"] <= 0:
+            cells["save"] = ("아낄 곳", "안 아껴도 돼요", None)
+        elif w:
+            txt = " · ".join(f"{z['name']} {z['meters']}m" for z in w["zones"][:3])
+            cells["save"] = ("아낄 곳", txt + ("" if w["enough"] else " …"), T.c("accent"))
+        else:
+            cells["save"] = ("아낄 곳", "데이터 모으는 중", None)
+        return d
 
-    def _show_incidents(self, s, meta):
+    def _incidents(self, s, meta):
         n = s.get("incidents")
         team = s.get("team_incidents") if meta.get("team_racing") else None
         limit = meta.get("incident_limit")
         if n is None:
-            self.v_inc.configure(text="—", fg=self.T.c("text"))
-            return
+            return ("인시던트", "—", None)
         count = team if team is not None else n
         txt = f"{n}x" + (f" · 팀 {team}x" if team is not None else "") + (f" / {limit}" if limit else "")
-        color = self.T.c("text")
+        color = None
         if limit and limit - count <= 4:
             color = self.T.c("bad")
         elif limit and limit - count <= 8:
             color = self.T.c("accent")
-        self.v_inc.configure(text=txt, fg=color)
+        return ("인시던트", txt, color)
 
     def refresh_windows(self):
         """화면 새로고침: 연료 창 · Relative · 무전 창을 다시 그림 (위치·크기는 그대로)."""
         self.apply_theme()
         wins = [self.root]
-        for name in ("relative", "radio", "spotter"):
+        for name in ("relative", "standings", "radio", "spotter"):
             obj = getattr(self, name, None)
             if obj is not None:
                 wins.append(obj.win)
@@ -321,15 +335,16 @@ class Overlay:
 
     def windows_of(self, oid):
         return {"fuel": self.root, "relative": self.relative.win, "radio": self.radio.win,
-                "spotter": self.spotter.win}.get(oid)
+                "spotter": self.spotter.win, "standings": self.standings.win}.get(oid)
 
     def fonts_of(self, oid):
-        return {"fuel": self.F, "relative": self.relative.F, "radio": self.radio.F, "spotter": self.spotter.F}.get(oid)
+        return {"fuel": self.F, "relative": self.relative.F, "radio": self.radio.F, "spotter": self.spotter.F,
+                "standings": self.standings.F}.get(oid)
 
     def apply_overlay_cfg(self, oid=None):
         """설정 패널 값(투명도 · 내용 · 모양 등)을 창에 바로 적용."""
         import ovcfg
-        for i in ([oid] if oid else ["fuel", "relative", "radio", "spotter"]):
+        for i in ([oid] if oid else ["fuel", "relative", "standings", "radio", "spotter"]):
             oc = ovcfg.get(self.cfg, i)
             a = max(0.2, min(1.0, oc.get("opacity", 88) / 100))
             if i == "spotter":
@@ -366,7 +381,7 @@ class Overlay:
                 import json as _j
                 from paths import DATA_DIR as _D
                 f = {"fuel": POS_FILE, "relative": _D / "relative_pos.json", "radio": _D / "radio_pos.json",
-                     "spotter": _D / "spotter_pos.json"}[oid]
+                     "spotter": _D / "spotter_pos.json", "standings": _D / "standings_pos.json"}[oid]
                 f.parent.mkdir(exist_ok=True)
                 f.write_text(_j.dumps({"x": int(x), "y": int(y)}))
                 if oid == "spotter":
@@ -398,7 +413,7 @@ class Overlay:
     def set_alpha(self, a):
         """투명도 바로 바꾸기 (설정 패널)."""
         self.cfg["overlay_alpha"] = a
-        for w in (self.root, self.relative.win, self.radio.win):
+        for w in (self.root, self.relative.win, self.radio.win, self.standings.win):
             try:
                 w.attributes("-alpha", a)
             except Exception:
@@ -409,10 +424,18 @@ class Overlay:
     def apply_theme(self):
         """설정 창에서 색을 바꾸면 바로 다시 칠함."""
         self.T.repaint()
+        try:
+            if not self.keyed:
+                self.root.configure(bg=self.T.c("bg"))
+            self._redraw()
+        except Exception:
+            pass
         if getattr(self, "relative", None):
             self.relative.T.repaint()
         if getattr(self, "radio", None):
             self.radio.T.repaint()
+        if getattr(self, "standings", None):
+            self.standings.T.repaint()
         if getattr(self, "spotter", None):
             self.spotter.T.repaint()
             self.spotter._last = None
