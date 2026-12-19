@@ -296,17 +296,18 @@ function tabGeneral(b,id,oc){
       item("라이선스 SR 색","R 빨강 · D 주황 · C 노랑 · B 초록 · A 파랑 · P 검정",sw(SET.values.sr_colors!==false,v=>saveSet({sr_colors:v})))));
     const irBox=h("div",{});
     const irRender=st=>{irBox.innerHTML="";
-      const fileIn=h("input",{type:"file",accept:".csv,.json,.txt",style:"display:none"});
-      fileIn.onchange=async()=>{const f=fileIn.files[0];if(!f)return;try{const r=await api("/api/ir_results",await f.arrayBuffer(),f.name);
-        if(!r.ok){toast(r.msg);irRender(r.status||st);return}
-        toast(`${r.track||r.race}: ${r.filled}명 실제 변화 기록`+(r.mae!=null?` · 예상과 평균 ${r.mae}점 차이`:""));
-        if(r.fit&&r.fit.msg)setTimeout(()=>toast(r.fit.msg),2200);irRender(r.status)}catch(e){toast("실패: "+e.message)}};
+      const fileIn=h("input",{type:"file",accept:".csv,.json,.txt",multiple:"multiple",style:"display:none"});
+      fileIn.onchange=async()=>{const fs=[...fileIn.files];if(!fs.length)return;let last=null,okN=0,msgs=[];
+        for(const f of fs){try{const r=await api("/api/ir_results",await f.arrayBuffer(),f.name);last=r;
+          if(r.ok){okN++;if(r.mae!=null)msgs.push(r.mae)}else toast(f.name+": "+r.msg)}catch(e){toast("실패: "+e.message)}}
+        if(okN)toast(`결과 ${okN}개 넣음`+(msgs.length?` · 예상과 평균 ${(msgs.reduce((a,b)=>a+b,0)/msgs.length).toFixed(1)}점 차이`:""));
+        if(last&&last.fit&&last.fit.msg)setTimeout(()=>toast(last.fit.msg),2200);if(last&&last.status)irRender(last.status)};
       irBox.appendChild(panel(h("h3",{},"iRating 예상 맞추기"),
         h("p",{class:"hint",html:"레이스가 끝나면 프로그램이 순위 · iRating · 예상 변화를 자동 저장해요. iRacing 홈페이지 레이스 결과 화면에서 <b>내보내기(CSV)</b> 파일을 받아 아래 버튼으로 넣으면, 실제 변화와 비교해서 공식을 <b>이 PC 안에서</b> 맞춰요. 내 iRating 변화는 다음 세션에 들어가면 자동으로 기록돼요."}),
         item("저장된 레이스",`실제 변화가 있는 레이스 ${st.with_actual}개 · 비교 데이터 ${st.points}개`,h("b",{},String(st.logged))),
         item("예상 정확도",st.mae!=null?`실제와 평균 ${st.mae}점 차이`+(st.custom&&st.mae_default!=null?` (기본 공식은 ${st.mae_default}점)`:""):"아직 비교할 데이터가 없어요",
           h("span",{class:"pill"},st.custom?"맞춘 공식":"기본 공식")),
-        item("결과 파일 넣기","CSV 또는 JSON. 여러 레이스를 하나씩 넣어도 돼요",h("div",{},h("button",{class:"btn accent",onclick:()=>fileIn.click()},"파일 고르기"),fileIn)),
+        item("결과 파일 넣기","CSV 또는 JSON. 여러 개를 한 번에 골라도 돼요 (팀 · 멀티 클래스 레이스도 돼요)",h("div",{},h("button",{class:"btn accent",onclick:()=>fileIn.click()},"파일 고르기"),fileIn)),
         st.custom?item("기본 공식으로 되돌리기","맞춘 숫자를 지우고 처음 공식으로",h("button",{class:"btn",onclick:async()=>{irRender(await api("/api/ir_reset",{}));toast("기본 공식으로 되돌렸어요")}},"되돌리기")):null))};
     b.appendChild(irBox);
     api("/api/ir_status").then(irRender).catch(()=>{});

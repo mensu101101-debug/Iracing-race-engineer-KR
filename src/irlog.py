@@ -28,8 +28,9 @@ def predict(rows, model=None):
     m = dict(DEFAULT_MODEL, **(model or {}))
     br1 = m["br"] / math.log(2)
     rows = [dict(r, ir=(r.get("ir") if r.get("ir") and r["ir"] > 0 else 1350)) for r in rows if r.get("pos")]
-    # 한 랩도 못 돈 차들은 같은 순위로 침 (그 차들 순위의 평균) — 실제 결과(2026-12 포르쉐컵 25명)와 비교해 확인
-    zero = [r for r in rows if r.get("laps") == 0]
+    # 한 랩도 못 돌고 끊긴 차들은 같은 순위로 침 (그 차들 순위의 평균). 실격(DQ)은 제 순위 그대로.
+    # 실제 결과 5개(솔로 · 멀티클래스 · 팀 내구)와 비교해 확인 — 솔로는 평균 0.3~0.5점 차이
+    zero = [r for r in rows if r.get("laps") == 0 and not r.get("dq")]
     if len(zero) > 1:
         avg = sum(r["pos"] for r in zero) / len(zero)
         for r in zero:
@@ -217,6 +218,8 @@ def parse_results(raw, filename=""):
                 return None
             ci, oi, ni, nm = col("custid"), col("oldirating", "oldir"), col("newirating", "newir"), col("name")
             pi, li, cl, ou = col("finpos"), col("lapscomp"), col("carclassid"), col("out")
+            ti = col("teamid")
+            ou = low.index("out") if "out" in low else ou          # 'Out ID'(숫자) 말고 'Out'(글자)
             if None in (ci, oi, ni):
                 continue
 
@@ -227,9 +230,11 @@ def parse_results(raw, filename=""):
                     continue
                 cid = _num(r2[ci])
                 if cid:
+                    tid = _num(g(r2, ti))
                     out.append({"cust_id": cid, "old": _num(r2[oi]), "new": _num(r2[ni]), "name": g(r2, nm),
                                 "pos": _num(g(r2, pi)), "laps": _num(g(r2, li)), "class_id": _num(g(r2, cl)),
-                                "out": g(r2, ou)})
+                                "out": g(r2, ou), "team_id": tid,
+                                "is_team": tid is not None and tid < 0 and tid == cid})
             break
     return sub, out
 
@@ -257,6 +262,11 @@ def import_results(raw, filename=""):
             return {"ok": False, "msg": "이 파일에 순위 · 이전 iRating이 없어서 비교할 수 없어요."}
     p, d = best
     filled = 0
+    if d.get("source") == "file":
+        errs = [abs(r["pred"] - r["actual"]) for r in d["rows"] if r.get("actual") is not None]
+        return {"ok": True, "race": p.stem, "track": d.get("track"), "time": d.get("time"),
+                "filled": len(errs), "team": d.get("team"),
+                "mae": round(sum(errs) / len(errs), 1) if errs else None, "max": round(max(errs), 1) if errs else None}
     for r in d["rows"]:
         x = by_cust.get(r.get("cust_id"))
         if x and x.get("old") is not None and x.get("new") is not None and x["old"] > 0:
@@ -270,31 +280,53 @@ def import_results(raw, filename=""):
 
 
 def _race_from_file(sub, res):
-    """결과 파일만으로 레이스 기록 만들기 (클래스별로 따로 계산)."""
-    rows = [r for r in res if r.get("pos") and r.get("old")]
-    if len(rows) < 2:
+    """결과 파일만으로 레이스 기록 만들기 (클래스별로 따로 계산).
+    팀 레이스: 팀 하나를 한 명처럼 계산 — 팀 iRating = 드라이버 iRating을 '달린 랩 수'로 가중 평균,
+    팀이 얻은 점수를 드라이버들이 달린 랩 비율대로 나눠 가짐 (실제 결과와 비교해 확인)."""
+    team_rows = [r for r in res if r.get("is_team")]
+    entries = []
+    if team_rows:
+        for t in team_rows:
+            ds = [r for r in res if not r.get("is_team") and r.get("team_id") == t["team_id"] and r.get("old")]
+            if not ds:
+                continue
+            L = sum(d.get("laps") or 0 for d in ds)
+            ir = (sum(d["old"] * (d.get("laps") or 0) for d in ds) / L) if L else sum(d["old"] for d in ds) / len(ds)
+            act = sum(d["new"] - d["old"] for d in ds if d.get("new") is not None)
+            entries.append({"key": t["team_id"], "cust_id": t["team_id"], "name": t.get("name"), "ir": round(ir, 1),
+                            "fpos": t["pos"], "laps": t.get("laps"), "class_id": t.get("class_id"), "out": t.get("out"),
+                            "actual": act, "drivers": [{"cust_id": d["cust_id"], "name": d.get("name"),
+                                                        "laps": d.get("laps"), "old": d["old"], "new": d.get("new")}
+                                                       for d in ds]})
+    else:
+        for r in res:
+            if r.get("pos") and r.get("old"):
+                entries.append({"key": r["cust_id"], "cust_id": r["cust_id"], "name": r.get("name"), "ir": r["old"],
+                                "fpos": r["pos"], "laps": r.get("laps"), "class_id": r.get("class_id"),
+                                "out": r.get("out"),
+                                "actual": (r["new"] - r["old"]) if r.get("new") is not None else None})
+    if len(entries) < 2:
         return None
     by_cls = {}
-    for r in rows:
-        by_cls.setdefault(r.get("class_id"), []).append(r)
+    for e in entries:
+        by_cls.setdefault(e["class_id"], []).append(e)
     out_rows = []
-    for cid, rs in by_cls.items():
-        rs.sort(key=lambda r: r["pos"])
-        for n, r in enumerate(rs):              # 클래스 안 순위로 다시 매김
-            out_rows.append({"idx": f"{cid}-{r['cust_id']}", "cust_id": r["cust_id"], "name": r.get("name"),
-                             "ir": r["old"], "pos": n + 1, "laps": r.get("laps"), "class_id": cid,
-                             "reason_out": r.get("out"), "started": True, "me": False, "actual": None})
-    races = {}
-    for r in out_rows:
-        races.setdefault(r["class_id"], []).append(r)
-    for rs in races.values():
-        pr = predict([dict(r, key=r["idx"]) for r in rs])
-        for r in rs:
+    for cid, es in by_cls.items():
+        es.sort(key=lambda e: e["fpos"])
+        rows = []
+        for n, e in enumerate(es):              # 클래스 안 순위로 다시 매김
+            rows.append({"idx": f"{cid}-{e['key']}", "cust_id": e["cust_id"], "name": e["name"], "ir": e["ir"],
+                         "pos": n + 1, "laps": e["laps"], "class_id": cid, "reason_out": e.get("out"),
+                         "dq": "dq" in str(e.get("out") or "").lower() or "disq" in str(e.get("out") or "").lower(),
+                         "started": True, "me": False, "actual": e.get("actual"), "drivers": e.get("drivers")})
+        pr = predict([dict(r, key=r["idx"]) for r in rows])
+        for r in rows:
             r["pred"] = round(pr.get(r["idx"], 0), 1)
+        out_rows += rows
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     p = LOG_DIR / f"file_{sub or int(time.time())}.json"
-    d = {"subsession_id": sub, "source": "file", "time": time.strftime("%Y-%m-%d %H:%M"), "rows": out_rows,
-         "multi_class": len(races) > 1}
+    d = {"subsession_id": sub, "source": "file", "team": bool(team_rows), "time": time.strftime("%Y-%m-%d %H:%M"),
+         "rows": out_rows, "multi_class": len(by_cls) > 1}
     p.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     return p, d
 
