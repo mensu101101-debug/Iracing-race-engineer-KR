@@ -922,7 +922,7 @@ class SetupWizard:
         for r in self._heard_rows:
             self.heard.insert("end", f"{r['time']}  {r['text']}")
         if not self._heard_rows:
-            self.heard.insert("end", "  (아직 없어요. F13으로 질문하면 여기에 쌓여요)")
+            self.heard.insert("end", "  (아직 없어요. F5로 질문하면 여기에 쌓여요)")
         self._btn(box, "고쳐 듣기에 추가", self._heard_to_fix, main=True).grid(row=3, column=0, sticky="w")
 
         box = self._box(right, "기본 단어집", f"레이스 용어 {len(BUILTIN_TERMS)}개가 이미 들어 있어요 "
@@ -1165,7 +1165,7 @@ class SetupWizard:
 
     def _tab_auto(self, f):
         c = self.cfg
-        box = self._box(f, "자동으로 말하는 것", "인시던트 · 앞쪽 사고 알림 말고는 기본으로 꺼져 있어서, 물어볼 때(F13 질문 · F14 브리핑 · 전략 단축키)만 "
+        box = self._box(f, "자동으로 말하는 것", "인시던트 · 앞쪽 사고 알림 말고는 기본으로 꺼져 있어서, 물어볼 때(F5 질문 · 브리핑)만 "
                                                  "대답해요. 듣고 싶은 것만 켜세요.")
         self.auto_vars = {}
         for i, (key, title, desc, default) in enumerate(self.AUTO_ITEMS):

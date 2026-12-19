@@ -66,7 +66,9 @@ class RadioWindow:
     # ---------------------------------------------------------------- 표시
     def show(self, text, initial=False):
         if initial or not text:
-            self.text.configure(text="엔지니어 대기 중 (F13으로 질문)", fg=self.T.c("label"))
+            key = str((self.cfg.get("hotkeys") or {}).get("ask") or "").upper()
+            self.text.configure(text=f"엔지니어 대기 중 ({key}로 질문)" if key else "엔지니어 대기 중",
+                                fg=self.T.c("label"))
             self._apply_width()
             return
         self.said_at = time.time()
