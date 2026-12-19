@@ -23,7 +23,7 @@ ROW_H = {"compact": 19, "normal": 23, "wide": 28}
 COLS = {"pos": (26, "e", "P"), "class_bar": (6, "w", ""), "num": (34, "e", "#"), "flag": (28, "c", "국가"),
         "team": (None, "w", "팀"), "lic": (50, "c", "SR"), "ir": (44, "e", "iR"), "ir_delta": (38, "e", "±iR"),
         "car": (74, "w", "차"), "interval": (52, "e", "앞차"), "last": (64, "e", "지난 랩"),
-        "best": (64, "e", "베스트"), "tire": (60, "c", "타이어"), "name": (None, "w", "이름"),
+        "best": (64, "e", "베스트"), "tire": (48, "c", "타이어"), "name": (None, "w", "이름"),
         "gap": (56, "e", "선두"), "lap_delta": (34, "e", "랩"), "pit": (36, "c", "피트"),
         "pit_lane": (44, "e", "피트레인"), "rel": (48, "e", "Rel"), "pit_box": (44, "e", "박스"),
         "gained": (36, "e", "±P"), "black": (22, "c", ""), "avg5": (64, "e", "5랩"),
@@ -293,6 +293,20 @@ class StandingsWindow:
                                 cv.create_image(x + w / 2, cy, image=img)
                             elif r.get("flag"):
                                 cv.create_text(x + w / 2, cy, text=str(r["flag"])[:3].upper(), fill=label, font=F(7))
+                            x += w + gapx
+                            continue
+                        if c == "tire":
+                            wet = r.get("wet")
+                            st = r.get("stint")
+                            ix = x + 4 * k
+                            if wet is not None:          # 타이어 아이콘: 드라이 = 빨간 테두리 D, 웻 = 파란 테두리 W
+                                sz = rh * 0.78
+                                img = flags.tire_icon(wet, sz)
+                                if img is not None:
+                                    cv.create_image(ix + sz / 2, cy, image=img)
+                                ix += sz + 5 * k
+                            if st is not None:
+                                cv.create_text(ix, cy, text=str(st), anchor="w", fill=label, font=F(9))
                             x += w + gapx
                             continue
                         if c == "class_bar":
