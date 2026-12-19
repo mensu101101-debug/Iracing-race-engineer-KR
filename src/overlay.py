@@ -369,6 +369,8 @@ class Overlay:
                      "spotter": _D / "spotter_pos.json"}[oid]
                 f.parent.mkdir(exist_ok=True)
                 f.write_text(_j.dumps({"x": int(x), "y": int(y)}))
+                if oid == "spotter":
+                    self.spotter._auto_place = False
             except Exception:
                 pass
         if scale is not None:

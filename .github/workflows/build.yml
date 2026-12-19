@@ -44,6 +44,9 @@ jobs:
           --add-data "config.example.json;."
           --add-data "assets;assets"
           --collect-all PIL
+          --collect-all webview
+          --hidden-import clr
+          --hidden-import panel_window
           --collect-all pygame
           --hidden-import pyttsx3.drivers
           --hidden-import pyttsx3.drivers.sapi5

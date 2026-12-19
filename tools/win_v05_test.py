@@ -117,8 +117,76 @@ if edge:
         im.resize((im.width * 3 // 4, im.height * 3 // 4)).save(buf, "JPEG", quality=60)
         print("IMG-BEGIN panel " + base64.b64encode(buf.getvalue()).decode() + " IMG-END", flush=True)
 print("edge:", edge)
-# 설정 창(Edge 앱 창)을 닫으면 앱 전체가 꺼지는지
-subprocess.run(["taskkill", "/IM", "msedge.exe", "/F"], capture_output=True)
+# 설정 창 X 버튼 → '종료할까요?' → 아니요(안 꺼짐) → 다시 X → 예(전부 꺼짐)
+import ctypes
+import ctypes.wintypes as wt
+u = ctypes.windll.user32
+TITLE = "Race Engineer KR · 설정"
+
+
+def find_win(title, cls=None):
+    out = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+    def cb(h, _):
+        if u.IsWindowVisible(h):
+            b = ctypes.create_unicode_buffer(256)
+            u.GetWindowTextW(h, b, 256)
+            c = ctypes.create_unicode_buffer(64)
+            u.GetClassNameW(h, c, 64)
+            if b.value == title and (cls is None or c.value == cls):
+                out.append((h, c.value))
+        return True
+    u.EnumWindows(cb, 0)
+    return out
+
+
+def wait_win(title, cls=None, sec=20):
+    for _ in range(sec * 4):
+        w = find_win(title, cls)
+        if w:
+            return w[0]
+        time.sleep(0.25)
+    return None
+
+
+def answer(button_id):
+    dlg = wait_win("Race Engineer KR", "#32770", 10)
+    if not dlg:
+        return False
+    shot("quit_dialog")
+    btn = u.GetDlgItem(dlg[0], button_id)
+    u.SendMessageW(btn, 0x00F5, 0, 0)             # BM_CLICK
+    return True
+
+
+main_w = wait_win(TITLE, None, 30)
+print("설정 창:", main_w)
+ok_all = True
+if not main_w:
+    print("설정 창을 못 찾음 (실패)")
+    ok_all = False
+else:
+    pid = wt.DWORD()
+    u.GetWindowThreadProcessId(main_w[0], ctypes.byref(pid))
+    pname = subprocess.run(["tasklist", "/FI", f"PID eq {pid.value}", "/FO", "CSV", "/NH"], capture_output=True,
+                           text=True, errors="replace").stdout.strip()
+    print("설정 창 종류:", main_w[1], pname[:60])
+    native = "msedge.exe" not in pname.lower()
+    print("전용 창(WebView2) 사용:", native)
+    time.sleep(3)
+    shot("panel_window")
+    u.PostMessageW(main_w[0], 0x0010, 0, 0)        # WM_CLOSE (X 버튼과 같음)
+    if native:
+        r1 = answer(7)                              # 아니요
+        time.sleep(2)
+        still = bool(find_win(TITLE)) and app.poll() is None
+        print("물어보는 창 나옴:", r1, "· 아니요 → 설정 창 그대로:", still)
+        ok_all = ok_all and r1 and still
+        u.PostMessageW(main_w[0], 0x0010, 0, 0)
+        r2 = answer(6)                              # 예
+        print("다시 X → 예 누름:", r2)
+        ok_all = ok_all and r2
 gone = None
 for i in range(20):
     time.sleep(1)
@@ -130,6 +198,8 @@ if gone is None:
     post("/api/action", {"name": "quit"})
     time.sleep(1)
     app.kill()
+if not ok_all:
+    gone = None
 log = app.stdout.read()
 print("---- app log ----")
 print(log[-3000:])

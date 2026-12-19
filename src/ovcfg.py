@@ -45,7 +45,7 @@ DEFAULTS = {
     "radio": {"scale": 100, "opacity": 88,
               "show_driving": True, "show_garage": True, "show_spectating": True, "show_disconnected": True,
               "fade_s": 15, "header_title": True},
-    "spotter": {"scale": 100, "opacity": 90,
+    "spotter": {"scale": 100, "opacity": 75,
                 "show_driving": True, "show_garage": False, "show_spectating": False, "show_disconnected": False,
                 "style": "radar", "always_visible": True, "show_distance": True, "range_m": 10,
                 "bar_length": 260},

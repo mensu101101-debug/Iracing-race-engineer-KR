@@ -448,4 +448,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) >= 4 and sys.argv[1] == "--panel-window":     # 설정 창만 띄우는 보조 실행
+        import panel_window
+        panel_window.run(sys.argv[2], sys.argv[3])
+    else:
+        main()

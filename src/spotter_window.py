@@ -105,10 +105,14 @@ class SpotterWindow(_Movable):
         win.attributes("-topmost", True)
         win.configure(bg=KEY)
         self.keyed = _transparent(win)
-        x, y = cfg.get("overlay_x", 60) + 720, cfg.get("overlay_y", 60) + 60
+        # 처음 켤 때(위치 저장 전)는 화면 오른쪽 가장자리 가운데 → 운전 시야를 안 가림
+        self._sw, self._sh = sw, sh
+        x, y = sw - int(230 * self.F.scale) - 24, sh // 2 - int(250 * self.F.scale) // 2
+        self._auto_place = True
         try:
             pos = json.loads(POS_FILE.read_text())
             x, y = pos["x"], pos["y"]
+            self._auto_place = False
         except Exception:
             pass
         win.geometry(f"+{x}+{y}")
@@ -166,6 +170,8 @@ class SpotterWindow(_Movable):
         self._last = None
 
     def _save(self, path, win):
+        if path == POS_FILE:
+            self._auto_place = False
         try:
             path.parent.mkdir(exist_ok=True)
             path.write_text(json.dumps({"x": win.winfo_x(), "y": win.winfo_y()}))
@@ -244,6 +250,8 @@ class SpotterWindow(_Movable):
         cv = self.cv
         if int(cv.cget("width")) != W or int(cv.cget("height")) != H:
             cv.configure(width=W, height=H)
+            if self._auto_place:                        # 크기가 바뀌어도 오른쪽 가장자리에 붙어 있게
+                self.win.geometry(f"+{self._sw - W - 24}+{self._sh // 2 - H // 2}")
         cv.delete("all")
         c = self.T.c
         bg = "#14181d"

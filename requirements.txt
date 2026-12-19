@@ -8,4 +8,5 @@ anthropic
 edge-tts
 openai
 pillow
+pywebview
 pygame-ce

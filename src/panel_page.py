@@ -498,8 +498,9 @@ async function poll(){
 poll(); setInterval(poll,1000);
 /* 이 창이 프로그램 본체: 닫을 때 한 번 더 물어보고, 닫으면 프로그램(오버레이 · 엔지니어)도 같이 끝남 */
 let QUITTING=false;
-window.addEventListener("beforeunload",e=>{if(QUITTING||$("#offline").classList.contains("show"))return;e.preventDefault();e.returnValue="설정 창을 닫으면 오버레이와 엔지니어도 같이 꺼져요."});
-window.addEventListener("pagehide",()=>{if(!QUITTING)navigator.sendBeacon("/api/closing?t="+TOKEN)});
+const NATIVE=new URLSearchParams(location.search).has("native");   // 전용 창: 닫을 때 창이 직접 '종료할까요?' 물어봄
+window.addEventListener("beforeunload",e=>{if(NATIVE||QUITTING||$("#offline").classList.contains("show"))return;e.preventDefault();e.returnValue="설정 창을 닫으면 오버레이와 엔지니어도 같이 꺼져요."});
+window.addEventListener("pagehide",()=>{if(!QUITTING&&!NATIVE)navigator.sendBeacon("/api/closing?t="+TOKEN)});
 </script>
 </body>
 </html>

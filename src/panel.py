@@ -59,6 +59,24 @@ def edge_path():
 PANEL_TITLE = "Race Engineer KR · 설정"
 
 
+def open_native_window(url, data_dir):
+    """설정 전용 창(WebView2) 띄우기 → 프로세스. 못 쓰면 None."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import importlib.util
+        if importlib.util.find_spec("webview") is None:
+            return None
+        frozen = getattr(sys, "frozen", False)
+        cmd = [sys.executable] + ([] if frozen else [os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                   "main.py")])
+        return subprocess.Popen(cmd + ["--panel-window", url, str(data_dir)], close_fds=True,
+                                creationflags=0x08000000)       # 검은 창 없이
+    except Exception as e:
+        print(f"[패널] 전용 창 실패 → Edge로: {e}")
+        return None
+
+
 def open_app_window(url, data_dir):
     """주소창 없는 앱 창으로 열기 → 띄운 프로세스(없으면 None). 안 되면 기본 브라우저."""
     exe = edge_path()
@@ -243,6 +261,9 @@ class Panel:
         self.proc_started = 0.0
         self.last_seen = 0.0
         self.closing_at = None
+        self.edge_only = False            # 전용 창을 못 쓰면 Edge 앱 창으로
+        self.proc_native = False
+        self.proc_url = None
         threading.Thread(target=self._watch_window, daemon=True).start()
 
     @property
@@ -255,9 +276,13 @@ class Panel:
             return
         if focus_existing_window():
             return
-        p = open_app_window(self.url + (f"#{page}" if page else ""), self.data_dir)
+        url = self.url + (f"#{page}" if page else "")
+        p = None if self.edge_only else open_native_window(url, self.data_dir)
+        self.proc_native = p is not None
+        if p is None:
+            p = open_app_window(url, self.data_dir)
         if p is not None:
-            self.proc, self.proc_started = p, time.time()
+            self.proc, self.proc_started, self.proc_url = p, time.time(), url
 
     def close_window(self):
         """프로그램을 끝낼 때 패널 창도 닫음."""
@@ -283,6 +308,16 @@ class Panel:
                 p = self.proc
                 if p is not None and p.poll() is not None:
                     self.proc = None
+                    if self.proc_native and p.returncode != 0:      # 전용 창 못 씀/오류 → Edge로 다시
+                        print(f"[패널] 전용 설정 창을 못 써서(코드 {p.returncode}) Edge 창으로 열어요")
+                        self.edge_only = True
+                        q = open_app_window(self.proc_url or self.url, self.data_dir)
+                        if q is not None:
+                            self.proc, self.proc_started, self.proc_native = q, time.time(), False
+                        continue
+                    if self.proc_native:                          # 전용 창은 '예'를 눌러야 0으로 닫힘
+                        self._closed("설정 창 종료")
+                        return
                     if time.time() - self.proc_started > 3:
                         self._closed("창 닫힘")
                         return
