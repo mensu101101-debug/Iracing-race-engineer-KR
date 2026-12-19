@@ -71,7 +71,7 @@ class RelativeWindow:
         win.attributes("-topmost", True)
         win.attributes("-alpha", cfg.get("overlay_alpha", 0.88))
         T.reg(win, bg="bg")
-        x, y = cfg.get("overlay_x", 60), cfg.get("overlay_y", 60) + 330
+        x, y = cfg.get("overlay_x", 60), cfg.get("overlay_y", 60) + 470
         try:
             pos = json.loads(POS_FILE.read_text())
             x, y = pos["x"], pos["y"]
