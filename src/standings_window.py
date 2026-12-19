@@ -21,7 +21,7 @@ POS_FILE = DATA_DIR / "standings_pos.json"
 ROW_H = {"compact": 19, "normal": 23, "wide": 28}
 # 칸: id → (폭 px, 정렬, 칸 이름)
 COLS = {"pos": (26, "e", "P"), "class_bar": (6, "w", ""), "num": (34, "e", "#"), "flag": (28, "c", "국가"),
-        "team": (None, "w", "팀"), "lic": (50, "c", "SR"), "ir": (40, "e", "iR"), "ir_delta": (38, "w", "±iR"),
+        "team": (None, "w", "팀"), "lic": (50, "c", "SR"), "ir": (40, "e", "iR"), "ir_delta": (36, "e", "±iR"),
         "car": (74, "w", "차"), "interval": (52, "e", "앞차"), "last": (64, "e", "지난 랩"),
         "best": (64, "e", "베스트"), "tire": (48, "c", "타이어"), "name": (None, "w", "이름"),
         "gap": (56, "e", "선두"), "lap_delta": (34, "e", "랩"), "pit": (36, "c", "피트"),
