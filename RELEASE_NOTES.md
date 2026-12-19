@@ -1,3 +1,17 @@
+## iRacing Race Engineer KR v0.5.1 — 리플레이 · 관전 지원
+
+제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo
+
+### 리플레이 · 관전에서도 스포터 · Relative
+- 리플레이나 관전 중에는 **카메라가 따라가는 차**를 기준으로 보여 줘요. 카메라를 다른 차로 바꾸면 그 차 기준으로 바뀌어요.
+- **Relative**: 카메라 차 기준 앞 · 뒤 차와 간격. 리플레이 파일에 예상 랩타임이 없어도 실제 랩타임 · 트랙 위치로 계산해요.
+- **스포터**: iRacing은 리플레이에서 옆 차가 왼쪽인지 오른쪽인지 알려 주지 않아요. 그래서 옆 차는 **가운데 점선 상자 한 대**로 그리고 `옆 #23 · 2.8m 겹침`처럼 번호와 겹친 거리를 보여 줘요. 아래에 `리플레이 · #13 · 좌우 모름` 표시. 실제 주행 중에는 원래대로 좌우까지 나와요.
+- 설정 창 → 스포터 → 보이기 탭의 **관전 · 리플레이 중**이 기본으로 켜져 있어요 (끄면 운전 중에만).
+
+버그 제보: Discord @chiyokokutsuki
+
+---
+
 ## iRacing Race Engineer KR v0.5.0 — 오버레이 대개편
 
 제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo
