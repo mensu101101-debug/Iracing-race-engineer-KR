@@ -279,7 +279,7 @@ function tabLayout(b,id,oc){
 function tabVis(b,id,oc){
   const t=(k,n,d)=>item(n,d,sw(oc[k],v=>saveOv(id,{[k]:v})));
   b.appendChild(panel(t("show_driving","운전 중","내가 차에 타서 달릴 때"),t("show_garage","가라지 (셋업 화면)","차고 · 셋업 화면이 열려 있을 때"),
-    t("show_spectating","관전 중","팀원이 운전할 때 · 다른 차 보기 · 리플레이"),t("show_disconnected","iRacing이 꺼져 있을 때","iRacing을 안 켰거나 메뉴 화면일 때")));
+    t("show_spectating","관전 · 리플레이 중","팀원이 운전할 때 · 다른 차 보기 · 리플레이"+(id==="spotter"?" — 스포터는 카메라가 따라가는 차 기준 (좌우는 보통 모름)":"")),t("show_disconnected","iRacing이 꺼져 있을 때","iRacing을 안 켰거나 메뉴 화면일 때")));
   b.appendChild(h("div",{class:"tip",html:"꺼 둔 상황에서는 '켜짐'이어도 오버레이가 자동으로 숨어요. 이동 모드에서는 항상 보여요."}));
 }
 function tabGeneral(b,id,oc){

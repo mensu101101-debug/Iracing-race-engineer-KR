@@ -105,7 +105,9 @@ class Engine:
             return
         try:
             sp = self.reader.spotter_snapshot()
-            self.spotter = self.spot_tracker.update(sp, (self.meta or {}).get("drivers"))
+            import ovcfg
+            watch = bool(ovcfg.get(self.cfg, "spotter").get("show_spectating"))   # 보이기 탭 '관전 · 리플레이'
+            self.spotter = self.spot_tracker.update(sp, (self.meta or {}).get("drivers"), watch=watch)
         except Exception as e:
             self.spotter = None
             if not getattr(self, "_spot_err", False):

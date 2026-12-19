@@ -78,7 +78,7 @@ DEFAULTS = {
                   "header_items": _content(HEADER_ITEMS, HEADER_ON),
                   "header_title": True, "header_session": True},
     "spotter": {"scale": 100, "opacity": 75,
-                "show_driving": True, "show_garage": False, "show_spectating": False, "show_disconnected": False,
+                "show_driving": True, "show_garage": False, "show_spectating": True, "show_disconnected": False,
                 "style": "radar", "always_visible": True, "show_distance": True, "range_m": 10,
                 "bar_length": 260},
 }

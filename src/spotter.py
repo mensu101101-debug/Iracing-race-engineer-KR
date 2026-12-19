@@ -21,18 +21,31 @@ class SpotterTracker:
     def __init__(self):
         self.side_of = {}       # 차 → "left"/"right" (옆에 있는 동안 기억)
 
-    def update(self, sp, drivers=None):
-        """sp: reader.spotter_snapshot() → 화면용 dict"""
+    def update(self, sp, drivers=None, watch=False):
+        """sp: reader.spotter_snapshot() → 화면용 dict
+        watch: 운전 중이 아닐 때(리플레이 · 관전) 카메라가 따라가는 차 기준으로 보기.
+          이때 iRacing은 옆 신호(왼쪽/오른쪽)를 내 차가 운전 중일 때만 줘서, 보통은 '옆에 있음 + 거리'만 알 수 있음
+          → beside(좌우 모름)로 내보냄. 내 차 리플레이에서 옆 신호가 들어오면 그때는 좌우까지."""
         drivers = drivers or {}
         me = sp.get("my_idx")
         track_m = sp.get("track_m") or 0
         pct = sp.get("pct") or []
-        out = {"left": [], "right": [], "ahead": None, "behind": None, "active": False,
+        mode = "live"
+        if not sp.get("driving"):
+            cam = sp.get("cam_idx")
+            if watch and cam is not None and cam >= 0:
+                me, mode = cam, ("replay" if sp.get("replay") else "watch")
+            else:
+                me = None
+        out = {"left": [], "right": [], "beside": [], "ahead": None, "behind": None, "active": False,
+               "mode": mode, "base_num": (drivers.get(me) or {}).get("car_number") if me is not None else None,
                "clr": sp.get("clr"), "ok": bool(track_m and me is not None and me < len(pct)
                                                   and pct[me] is not None and pct[me] >= 0)}
-        if not out["ok"] or not sp.get("driving"):
+        if not out["ok"]:
             self.side_of.clear()
             return out
+        sided = mode == "live" or (me == sp.get("my_idx") and sp.get("clr") in (1, 2, 3, 4, 5, 6))
+        out["sided"] = sided
         mine = pct[me]
         pit = sp.get("pit") or []
         surf = sp.get("surface") or []
@@ -46,6 +59,29 @@ class SpotterTracker:
             if abs(d) <= INLINE_RANGE_M:
                 near.append((abs(d), i, d))
         near.sort()
+
+        def info(i, d):
+            dr = drivers.get(i) or {}
+            gap = abs(d) - CAR_LEN_M
+            return {"idx": i, "num": dr.get("car_number"), "d_m": round(d, 2),
+                    "overlap": gap < 0, "gap_m": round(abs(gap), 1),
+                    "class_color": dr.get("class_color")}
+        if not sided:                            # 좌우를 모를 때: 앞뒤로 겹친(또는 거의 겹친) 차 = 옆
+            used = set()
+            for a, i, d in near:
+                if a < CAR_LEN_M + 1.0 and len(out["beside"]) < 2:
+                    out["beside"].append(info(i, d))
+                    used.add(i)
+            for a, i, d in near:
+                if i in used:
+                    continue
+                if d > 0 and out["ahead"] is None:
+                    out["ahead"] = info(i, d)
+                elif d < 0 and out["behind"] is None:
+                    out["behind"] = info(i, d)
+            self.side_of.clear()
+            out["active"] = bool(out["beside"])
+            return out
         nl, nr = SIDES.get(sp.get("clr"), (0, 0))
         cands = [(a, i, d) for a, i, d in near if a <= SIDE_RANGE_M]
         # 이미 기억한 차부터 같은 쪽에 놓고, 남은 자리는 가까운 차로
@@ -65,13 +101,6 @@ class SpotterTracker:
                     used.add(i)
                     break
         self.side_of = {i: s for s in chosen for i, _ in chosen[s]}
-
-        def info(i, d):
-            dr = drivers.get(i) or {}
-            gap = abs(d) - CAR_LEN_M
-            return {"idx": i, "num": dr.get("car_number"), "d_m": round(d, 2),
-                    "overlap": gap < 0, "gap_m": round(abs(gap), 1),
-                    "class_color": dr.get("class_color")}
         for s in ("left", "right"):
             out[s] = [info(i, d) for i, d in sorted(chosen[s], key=lambda x: -x[1])]
         for a, i, d in near:

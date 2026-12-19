@@ -230,7 +230,8 @@ class SpotterWindow(_Movable):
         if key == self._last:
             return
         self._last = key
-        idle = not sp or not (sp.get("active") or _close(sp.get("ahead")) or _close(sp.get("behind")))
+        idle = not sp or not (sp.get("active") or sp.get("beside") or _close(sp.get("ahead"))
+                              or _close(sp.get("behind")))
         hide = idle and self.state == "on" and not oc.get("always_visible", True)
         a = 0.0 if hide else (self.alpha * (0.55 if idle and self.state == "on" else 1.0))
         for w in self.windows():
@@ -295,6 +296,24 @@ class SpotterWindow(_Movable):
                 label(cx, y + (-car_h / 2 - 9 * s if k == "ahead" else car_h / 2 + 9 * s),
                       f"{'앞' if k == 'ahead' else '뒤'} {o['gap_m']:.1f}m", "#c9d1db", "center")
         car(cx, 0, c("accent"))
+        beside = (sp or {}).get("beside") or []
+        if (sp or {}).get("mode") in ("replay", "watch"):
+            cap = ("리플레이" if sp["mode"] == "replay" else "관전") + (f" · #{sp['base_num']}" if sp.get("base_num") else "")
+            if not sp.get("sided", True):
+                cap += " · 좌우 모름"
+            cv.create_text(cx, H - 11 * s, text=cap, fill="#8a94a3", font=(FONT, max(6, int(7 * s))))
+        for o in beside:                       # 좌우를 모르는 옆 차: 양쪽에 테두리만 + 거리
+            col = OVERLAP if o["overlap"] else NEAR
+            for sign in (-1, 1):
+                x = cx + sign * lane
+                y = cy - max(-rng, min(rng, o["d_m"])) * ppm
+                rounded(cv, x - car_w / 2, y - car_h / 2, x + car_w / 2, y + car_h / 2, 7 * s, fill=bg, outline=col,
+                        width=max(1, int(2 * s)))
+                cv.create_text(x, y, text="?", fill=col, font=(FONT, max(6, int(9 * s)), "bold"))
+            if oc.get("show_distance", True):
+                txt = f"옆 {o['gap_m']:.1f}m\n겹침" if o["overlap"] else f"옆 {'앞' if o['d_m'] > 0 else '뒤'}\n{o['gap_m']:.1f}m"
+                y = cy - max(-rng, min(rng, o["d_m"])) * ppm
+                label(cx + lane + car_w / 2 + 30 * s, y, txt, col, "center")
         for side, sign in (("left", -1), ("right", 1)):
             cars = (sp or {}).get(side) or []
             if cars:
@@ -333,6 +352,12 @@ class SpotterWindow(_Movable):
                 col = OVERLAP if o["overlap"] else NEAR
                 ya, yb = ypos(o["d_m"] + CAR_LEN_M / 2), ypos(o["d_m"] - CAR_LEN_M / 2)
                 rounded(cv, x1, ya, x2, yb, bw / 2, fill=col, outline="")
+            for o in (sp or {}).get("beside") or []:          # 좌우 모름: 양쪽 막대에 테두리만
+                col = OVERLAP if o["overlap"] else NEAR
+                ya, yb = ypos(o["d_m"] + CAR_LEN_M / 2), ypos(o["d_m"] - CAR_LEN_M / 2)
+                rounded(cv, x1, ya, x2, yb, bw / 2, fill=TRACK, outline=col, width=max(1, int(2 * s)))
+            if not cars and (sp or {}).get("beside"):
+                cars = sp["beside"]
             # 내 차 앞·뒤 끝 표시
             for d in (CAR_LEN_M / 2, -CAR_LEN_M / 2):
                 yy = ypos(d)

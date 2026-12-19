@@ -186,7 +186,8 @@ class IRacingReader:
         return {"clr": g("CarLeftRight"), "pct": g("CarIdxLapDistPct", []) or [],
                 "pit": g("CarIdxOnPitRoad", []) or [], "surface": g("CarIdxTrackSurface", []) or [],
                 "my_idx": meta.get("player_idx"), "track_m": meta.get("track_length_m"),
-                "driving": bool(g("IsOnTrack", False))}
+                "driving": bool(g("IsOnTrack", False)),
+                "cam_idx": g("CamCarIdx"), "replay": bool(g("IsReplayPlaying", False))}
 
 
 def _incident_limit(v):
