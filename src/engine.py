@@ -137,8 +137,16 @@ class Engine:
             if cam is not None and cam >= 0:
                 try:
                     live = live_gaps(s, meta, n_track=8, me=cam)
-                except Exception:
+                except Exception as e:
                     live = None
+                    if not getattr(self, "_watch_err", False):
+                        self._watch_err = True
+                        print(f"[Relative] 관전 · 리플레이 간격 계산 오류: {e}")
+                if live is None and not getattr(self, "_watch_none", False):
+                    self._watch_none = True
+                    d = (meta.get("drivers") or {}).get(cam) or {}
+                    print(f"[Relative] 관전 · 리플레이: 카메라 차 {cam} 간격 없음 (트랙 위 {cam in (s.get('cars') or {})},"
+                          f" 예상 랩 {d.get('class_est_lap')})")
             with self.lock:
                 self.connected, self.state, self.meta = True, s, meta
                 self.live = live

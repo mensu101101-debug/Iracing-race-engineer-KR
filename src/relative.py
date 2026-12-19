@@ -16,7 +16,10 @@ def _wrap(x, period):
 def _pair(cars, a, b, lap_time):
     """b가 a보다 트랙에서 몇 초 앞에 있는지(물리적 거리), 몇 랩 앞인지."""
     ca, cb = cars[a], cars[b]
-    near = _wrap(cb["est"] - ca["est"], lap_time)            # 트랙 위 가까운 쪽 기준 시간 차
+    if ca.get("est") and cb.get("est") is not None and ca["est"] > 0:
+        near = _wrap(cb["est"] - ca["est"], lap_time)        # 트랙 위 가까운 쪽 기준 시간 차
+    else:                                                    # 예상 시간이 없으면(리플레이 등) 위치 × 랩타임
+        near = _wrap((cb["pct"] - ca["pct"]) * lap_time, lap_time)
     pct_near = _wrap(cb["pct"] - ca["pct"], 1.0)
     laps = round((cb["lap"] + cb["pct"]) - (ca["lap"] + ca["pct"]) - pct_near)
     return near, laps
@@ -30,6 +33,11 @@ def live_gaps(s, meta, n_track=3, me=None):
     if me is None or me not in cars:
         return None
     lap_time = drivers.get(me, {}).get("class_est_lap") or 0
+    if not lap_time or lap_time <= 0:
+        # 리플레이 파일 등에서 클래스 예상 랩타임이 0으로 올 때 → 실제 랩타임으로 대신
+        cands = [c.get("best") or c.get("last") for c in cars.values() if (c.get("best") or c.get("last"))]
+        mine = cars[me].get("best") or cars[me].get("last")
+        lap_time = mine or (sorted(cands)[len(cands) // 2] if cands else 0)
     if not lap_time or lap_time <= 0:
         return None
     my_cls = drivers.get(me, {}).get("class_id")

@@ -451,6 +451,7 @@ class SimReader:
             "class_position": cars[0]["class_pos"],
             "time": now,
             "driving": not getattr(self, "spectate", False),
+            "cam_idx": getattr(self, "cam_idx", 0), "replay": bool(getattr(self, "spectate", False)),
             "garage": False,
             "session_type": self.session_type,
             "fuel": self.fuel,
@@ -522,7 +523,8 @@ class SimReader:
         if ev is not None:
             clr = ev["side"] if abs(getattr(self, "side_off", 99)) < self.CAR_L + 0.6 else 1
         return {"clr": clr, "pct": pct, "pit": pit, "surface": surf, "my_idx": 0,
-                "track_m": self.TRACK_M, "driving": not getattr(self, "spectate", False)}
+                "track_m": self.TRACK_M, "driving": not getattr(self, "spectate", False),
+                "cam_idx": getattr(self, "cam_idx", 0), "replay": bool(getattr(self, "spectate", False))}
 
     def _sim_crash(self):
         """가짜 앞쪽 사고: 게임 시간 15~30분(약 2~4랩)에 한 번, 내 앞 700 m에 차 한 대가 20초 멈춤."""
