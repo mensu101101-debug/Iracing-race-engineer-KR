@@ -132,8 +132,16 @@ class Engine:
         self.fuel.set_car_track(meta.get("track"), meta.get("car"))
         self._track_laps(s, meta)
         if not s["driving"]:
+            live = None                     # 리플레이 · 관전: 카메라가 따라가는 차 기준 Relative
+            cam = s.get("cam_idx")
+            if cam is not None and cam >= 0:
+                try:
+                    live = live_gaps(s, meta, n_track=8, me=cam)
+                except Exception:
+                    live = None
             with self.lock:
                 self.connected, self.state, self.meta = True, s, meta
+                self.live = live
             self._was_driving = False
             self._team_callouts()
             return

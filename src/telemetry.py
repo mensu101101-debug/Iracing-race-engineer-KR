@@ -159,6 +159,7 @@ class IRacingReader:
                 "class_position": self._get("PlayerCarClassPosition"),
                 "session_num": session_num,
                 "session_time": self._get("SessionTime"),
+                "cam_idx": self._get("CamCarIdx"), "replay": bool(self._get("IsReplayPlaying", False)),
                 "incidents": self._get("PlayerCarMyIncidentCount"),
                 "team_incidents": self._get("PlayerCarTeamIncidentCount"),
                 "session_flags": self._get("SessionFlags", 0) or 0,

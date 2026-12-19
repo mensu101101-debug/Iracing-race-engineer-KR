@@ -22,9 +22,10 @@ def _pair(cars, a, b, lap_time):
     return near, laps
 
 
-def live_gaps(s, meta, n_track=3):
+def live_gaps(s, meta, n_track=3, me=None):
+    """me: 기준 차 (기본 = 내 차). 리플레이 · 관전에서는 카메라가 따라가는 차."""
     cars = s.get("cars") or {}
-    me = meta.get("player_idx")
+    me = meta.get("player_idx") if me is None else me
     drivers = meta.get("drivers") or {}
     if me is None or me not in cars:
         return None
