@@ -441,6 +441,11 @@ def main():
     CYCLE[0] = lambda: ov.root.after(0, ov.modes.cycle_all)
     diag.screen_info(ov.root)
     diag.watch_ui(ov.root)
+    try:
+        import irlog
+        irlog.Logger(engine, cfg)              # 레이스 끝나면 iRating 예상 맞추기용 기록 자동 저장
+    except Exception as e:
+        print(f"[iR 기록] 시작 실패: {e}")
     ov.on_check_update = lambda: check_update(manual=True)
     if cfg.get("check_updates", True):
         ov.root.after(3000, check_update)

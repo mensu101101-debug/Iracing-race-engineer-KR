@@ -702,6 +702,9 @@ class Panel:
                         return self._send(200, {"rows": recent_transcripts(40)})
                     if path == "/api/wheel":
                         return self._send(200, panel.wheel_info())
+                    if path == "/api/ir_status":
+                        import irlog
+                        return self._send(200, irlog.status(panel.cfg))
                 except Exception as e:
                     return self._send(500, {"error": str(e)})
                 return self._send(404, {"error": "not found"})
@@ -720,6 +723,21 @@ class Panel:
                 if n > 30 * 1024 * 1024:
                     return self._send(413, {"error": "too large"})
                 raw = self.rfile.read(n) if n else b""
+                if path == "/api/ir_results":                  # iRacing 결과 파일 넣기 → 실제 변화 채우고 공식 맞추기
+                    try:
+                        import irlog
+                        r = irlog.import_results(raw, self.headers.get("X-Filename") or "")
+                        if r.get("ok"):
+                            r["fit"] = irlog.fit(panel.cfg, panel.save_cfg)
+                        r["status"] = irlog.status(panel.cfg)
+                        return self._send(200, r)
+                    except Exception as e:
+                        return self._send(400, {"error": str(e)})
+                if path == "/api/ir_reset":
+                    import irlog
+                    panel.cfg["ir_model"] = {}
+                    panel.save_cfg({"ir_model": {}})
+                    return self._send(200, irlog.status(panel.cfg))
                 if path == "/api/cover_image":
                     try:
                         from urllib.parse import unquote

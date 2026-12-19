@@ -85,6 +85,7 @@ class IRacingReader:
                     "irating": d.get("IRating"), "lic": d.get("LicString"),
                     "class_color": d.get("CarClassColor"), "class_short": d.get("CarClassShortName"),
                     "car_short": d.get("CarScreenNameShort") or d.get("CarScreenName"),
+                    "cust_id": d.get("CustID") or d.get("UserID"), "team_id": d.get("TeamID"),
                     "flag": d.get("FlairName") or d.get("FlairShortName") or d.get("CountryName") or d.get("ClubName"),
                 }
                 if d.get("CarIdx") == idx:
@@ -96,6 +97,14 @@ class IRacingReader:
             meta["subsession_id"] = w.get("SubSessionID")
             meta["incident_limit"] = _incident_limit((w.get("WeekendOptions") or {}).get("IncidentLimit"))
             meta["team_racing"] = bool(w.get("TeamRacing"))
+            meta["category"] = w.get("Category")
+            meta["results_raw"] = {}
+            for ss in si.get("Sessions", []) or []:
+                rows = [r for r in (ss.get("ResultsPositions") or []) if isinstance(r, dict)]
+                if rows:
+                    meta["results_raw"][ss.get("SessionNum")] = [
+                        {k: r.get(k) for k in ("CarIdx", "Position", "ClassPosition", "LapsComplete", "ReasonOutId",
+                                               "ReasonOutStr")} for r in rows]
             meta["session_results"] = session_results(si, meta["drivers"], idx)
             meta["grid"] = start_grid(self.ir, si)
             sp = self.ir["SplitTimeInfo"] or {}

@@ -7,6 +7,7 @@
 import math
 
 BR1 = 1600 / math.log(2)
+MODEL = None                 # iRating 예상 공식 숫자 (설정 창에서 맞추면 바뀜, irlog.load_model)
 
 
 def ir_changes(rows):
@@ -133,8 +134,16 @@ def build(s, meta, hist, oc, race=True):
         irs = [x for x in irs if x and x > 0]
         sof = round(BR1 * math.log(len(irs) / sum(math.exp(-x / BR1) for x in irs))) if irs else None
         bests = [cars[i].get("best") for i in idxs if cars[i].get("best")]
-        deltas = ir_changes([(i, (drivers.get(i) or {}).get("irating"), n + 1) for n, i in enumerate(idxs)]) \
-            if race else {}
+        deltas = {}
+        if race:
+            import irlog
+            rows_ir = [{"key": i, "ir": (drivers.get(i) or {}).get("irating"), "pos": n + 1, "started": True}
+                       for n, i in enumerate(idxs)]
+            absent = [j for j, dd in drivers.items() if dd.get("class_id") == cid and not dd.get("hidden")
+                      and j not in cars]                 # 등록했지만 안 나온 차 (출발 못 함)
+            rows_ir += [{"key": j, "ir": drivers[j].get("irating"), "pos": len(idxs) + 1 + n, "started": False}
+                        for n, j in enumerate(absent)]
+            deltas = {k_: round(v_) for k_, v_ in irlog.predict(rows_ir, MODEL).items()}
         rows = []
         lead_c = cars[leader]
         for n, i in enumerate(idxs):

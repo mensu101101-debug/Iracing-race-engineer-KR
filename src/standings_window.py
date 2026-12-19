@@ -111,6 +111,8 @@ class StandingsWindow:
         kind = ovcfg.session_kind(s.get("session_type"))
         cols = ovcfg.visible_items(oc, s.get("session_type")) or ["pos", "name"]
         heads = [it["id"] for it in oc.get("class_header", []) if it.get("on") and it.get(kind, True)]
+        import irlog
+        stmod.MODEL = irlog.load_model(self.cfg)
         data = stmod.build(s, meta, self.hist, oc, race=kind == "race") if s.get("cars") else None
         self.draw(oc, cols, heads, data, s, kind)
 
