@@ -43,7 +43,7 @@ app = root / "iRacing_Race_Engineer"
 (app / "data" / "keep.txt").write_text("기록", encoding="utf-8")
 
 test = json.loads(get(f"https://api.github.com/repos/{REPO}/releases/tags/v0.5.0-test"))
-z = [a for a in test["assets"] if a["name"].endswith(".zip")][0]
+z = sorted([a for a in test["assets"] if a["name"].endswith(".zip")], key=lambda a: a["updated_at"])[-1]
 print("업데이트할 테스트 버전:", test["tag_name"], z["size"])
 
 # 0.4.12에 들어 있는 업데이트 코드 그대로 사용 (src는 지금 브랜치지만 updater.py는 0.4.12 이후 안 바뀜)

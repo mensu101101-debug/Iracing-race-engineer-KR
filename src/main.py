@@ -231,7 +231,7 @@ def main():
             _uc({"seen_version": VERSION})
             cfg["seen_version"] = VERSION
         else:
-            cfg["seen_version"] = "0.4"
+            cfg["seen_version"] = "0.4.99"           # 0.4.x 어느 버전인지 모름 → 0.5부터 보여 줌
     start_console_log()
     # 이미 켜져 있으면: 그 프로그램의 설정 패널만 열고 끝 (팀 테스트로 한 PC에 두 개 띄울 때는 빼고)
     if not args.team_port:

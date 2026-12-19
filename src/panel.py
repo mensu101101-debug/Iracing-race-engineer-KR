@@ -135,23 +135,40 @@ def try_existing(port, data_dir):
     return False
 
 
-def whats_new(version):
-    """RELEASE_NOTES.md에서 이번 버전 부분만 (업데이트 후 '새로 추가된 것' 알림)."""
+def _vkey(v):
+    try:
+        return tuple(int(x) for x in str(v).split("-")[0].split("."))
+    except ValueError:
+        return (0,)
+
+
+def whats_new(version, seen=None):
+    """RELEASE_NOTES.md에서 '본 버전(seen)'보다 새 버전들 부분 (업데이트 후 '새로 추가된 것' 알림).
+    0.4에서 바로 0.5.1로 오면 0.5.1 + 0.5.0 내용을 같이 보여 줌."""
     try:
         from paths import resource
         text = resource("RELEASE_NOTES.md").read_text(encoding="utf-8")
     except Exception:
         return None
-    head = f"## iRacing Race Engineer KR v{version}"
-    i = text.find(head)
-    if i < 0:
+    import re as _re
+    parts = []
+    for m in _re.finditer(r"^## iRacing Race Engineer KR v([0-9.]+)[^\n]*$", text, _re.M):
+        v = m.group(1)
+        if _vkey(v) > _vkey(version) or (seen and _vkey(v) <= _vkey(seen)):
+            continue
+        j = text.find("\n---", m.start())
+        body = text[m.start():j if j > 0 else None].strip().splitlines()
+        title = body[0].lstrip("# ").strip()
+        rest = [l for l in body[1:] if not l.startswith("제작:") and "버그 제보" not in l]
+        parts.append((v, title, "\n".join(rest).strip()))
+        if len(parts) >= 3:
+            break
+    if not parts:
         return None
-    j = text.find("\n---", i)
-    body = text[i:j if j > 0 else None].strip()
-    lines = body.splitlines()
-    title = lines[0].lstrip("# ").strip()
-    rest = [l for l in lines[1:] if not l.startswith("제작:") and "버그 제보" not in l]
-    return {"version": version, "title": title, "body": "\n".join(rest).strip()}
+    if len(parts) == 1:
+        return {"version": version, "title": parts[0][1], "body": parts[0][2]}
+    body = "\n\n".join(f"### ★ v{v} — {t.split('—', 1)[-1].strip()}\n{b}" for v, t, b in parts)
+    return {"version": version, "title": f"v{parts[-1][0]} → v{version}에서 바뀐 것", "body": body}
 
 
 def mask(v):
@@ -416,7 +433,8 @@ class Panel:
                 "items": {k: v for k, v in ovcfg.ITEMS.items()},
                 "cover_url": f"http://127.0.0.1:{cfg_get(c, 'cover_port')}/cover",
                 "overlay_urls": {},
-                "whats_new": whats_new(self.version) if str(c.get("seen_version") or "") != self.version else None,
+                "whats_new": whats_new(self.version, c.get("seen_version")) if str(c.get("seen_version") or "") != self.version
+                else None,
             },
         }
 

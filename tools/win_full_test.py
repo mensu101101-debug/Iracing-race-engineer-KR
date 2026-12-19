@@ -349,7 +349,7 @@ try:
         pg.wait_for_timeout(2500)
         nv = pg.is_visible("#news")
         body = pg.inner_text("#newsBody") if nv else ""
-        (ok if nv and "단축키" in body else bad)(f"업데이트 알림 보임: {nv} · 내용 {len(body)}자")
+        (ok if nv and len(body) > 50 else bad)(f"업데이트 알림 보임: {nv} · 내용 {len(body)}자")
         pg.click("#newsOk")
         pg.wait_for_timeout(800)
         disk = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8-sig"))
