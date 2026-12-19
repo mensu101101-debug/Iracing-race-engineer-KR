@@ -28,6 +28,12 @@ def predict(rows, model=None):
     m = dict(DEFAULT_MODEL, **(model or {}))
     br1 = m["br"] / math.log(2)
     rows = [dict(r, ir=(r.get("ir") if r.get("ir") and r["ir"] > 0 else 1350)) for r in rows if r.get("pos")]
+    # 한 랩도 못 돈 차들은 같은 순위로 침 (그 차들 순위의 평균) — 실제 결과(2026-12 포르쉐컵 25명)와 비교해 확인
+    zero = [r for r in rows if r.get("laps") == 0]
+    if len(zero) > 1:
+        avg = sum(r["pos"] for r in zero) / len(zero)
+        for r in zero:
+            r["pos"] = avg
     n = len(rows)
     if n < 2:
         return {}
@@ -120,10 +126,7 @@ class Logger:
             laps = r.get("LapsComplete") if r.get("LapsComplete") is not None else c.get("lapc")
             rows.append({"idx": i, "cust_id": d.get("cust_id"), "name": d.get("name"), "ir": d.get("irating"),
                          "pos": pos, "laps": laps, "reason_out": r.get("ReasonOutStr"),
-                         # 출발 = 한 랩이라도 돌았거나 트랙에 나와 있던 차 (첫 랩 사고도 출발한 것)
-                         "started": bool(laps and laps > 0) or (i in cars and "start" not in
-                                                                 str(r.get("ReasonOutStr") or "").lower()),
-                         "me": i == me})
+                         "started": True, "me": i == me})
         rows = [r for r in rows if r["pos"]]
         if len(rows) < 2:
             return
@@ -198,7 +201,8 @@ def parse_results(raw, filename=""):
                     walk(v)
         walk(data)
         return sub, out
-    m = re.search(r"(?:Sub ?Session|Session) ?ID\D{0,6}(\d{6,})", text, re.I)
+    m = re.search(r"(?:Sub ?Session|Session) ?ID\D{0,6}(\d{6,})", text, re.I) or \
+        re.search(r"eventresult_(\d{6,})", filename or "", re.I)
     if m:
         sub = int(m.group(1))
     rows = list(csv.reader(io.StringIO(text)))
@@ -212,15 +216,20 @@ def parse_results(raw, filename=""):
                         return i
                 return None
             ci, oi, ni, nm = col("custid"), col("oldirating", "oldir"), col("newirating", "newir"), col("name")
+            pi, li, cl, ou = col("finpos"), col("lapscomp"), col("carclassid"), col("out")
             if None in (ci, oi, ni):
                 continue
+
+            def g(r2, i):
+                return r2[i] if i is not None and i < len(r2) else None
             for r2 in rows[n + 1:]:
                 if len(r2) <= max(ci, oi, ni):
                     continue
                 cid = _num(r2[ci])
                 if cid:
-                    out.append({"cust_id": cid, "old": _num(r2[oi]), "new": _num(r2[ni]),
-                                "name": r2[nm] if nm is not None and nm < len(r2) else None})
+                    out.append({"cust_id": cid, "old": _num(r2[oi]), "new": _num(r2[ni]), "name": g(r2, nm),
+                                "pos": _num(g(r2, pi)), "laps": _num(g(r2, li)), "class_id": _num(g(r2, cl)),
+                                "out": g(r2, ou)})
             break
     return sub, out
 
@@ -243,7 +252,9 @@ def import_results(raw, filename=""):
         if hit > best_hit:
             best, best_hit = (p, d), hit
     if not best or best_hit < 2:
-        return {"ok": False, "msg": "이 결과와 맞는 저장된 레이스가 없어요. 레이스가 끝날 때 프로그램이 켜져 있어야 기록돼요."}
+        best = _race_from_file(sub, res)            # 기록이 없어도 결과 파일만으로 비교 가능 (순위 · 이전 iR · 랩 수가 다 있음)
+        if not best:
+            return {"ok": False, "msg": "이 파일에 순위 · 이전 iRating이 없어서 비교할 수 없어요."}
     p, d = best
     filled = 0
     for r in d["rows"]:
@@ -256,6 +267,36 @@ def import_results(raw, filename=""):
     errs = [abs(r["pred"] - r["actual"]) for r in d["rows"] if r.get("actual") is not None]
     return {"ok": True, "race": p.stem, "track": d.get("track"), "time": d.get("time"), "filled": filled,
             "mae": round(sum(errs) / len(errs), 1) if errs else None, "max": round(max(errs), 1) if errs else None}
+
+
+def _race_from_file(sub, res):
+    """결과 파일만으로 레이스 기록 만들기 (클래스별로 따로 계산)."""
+    rows = [r for r in res if r.get("pos") and r.get("old")]
+    if len(rows) < 2:
+        return None
+    by_cls = {}
+    for r in rows:
+        by_cls.setdefault(r.get("class_id"), []).append(r)
+    out_rows = []
+    for cid, rs in by_cls.items():
+        rs.sort(key=lambda r: r["pos"])
+        for n, r in enumerate(rs):              # 클래스 안 순위로 다시 매김
+            out_rows.append({"idx": f"{cid}-{r['cust_id']}", "cust_id": r["cust_id"], "name": r.get("name"),
+                             "ir": r["old"], "pos": n + 1, "laps": r.get("laps"), "class_id": cid,
+                             "reason_out": r.get("out"), "started": True, "me": False, "actual": None})
+    races = {}
+    for r in out_rows:
+        races.setdefault(r["class_id"], []).append(r)
+    for rs in races.values():
+        pr = predict([dict(r, key=r["idx"]) for r in rs])
+        for r in rs:
+            r["pred"] = round(pr.get(r["idx"], 0), 1)
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    p = LOG_DIR / f"file_{sub or int(time.time())}.json"
+    d = {"subsession_id": sub, "source": "file", "time": time.strftime("%Y-%m-%d %H:%M"), "rows": out_rows,
+         "multi_class": len(races) > 1}
+    p.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    return p, d
 
 
 # ------------------------------------------------------------------ 맞추기
@@ -274,9 +315,13 @@ def _points():
 def _error(races, model):
     errs = []
     for d in races:
-        rows = [dict(r, key=r["idx"], ir=r.get("ir_official_old") or r.get("ir")) for r in d["rows"]]
-        pr = predict(rows, model)
-        errs += [abs(pr.get(r["idx"], 0) - r["actual"]) for r in d["rows"] if r.get("actual") is not None]
+        groups = {}
+        for r in d["rows"]:
+            groups.setdefault(r.get("class_id"), []).append(r)
+        for rs in groups.values():
+            rows = [dict(r, key=r["idx"], ir=r.get("ir_official_old") or r.get("ir")) for r in rs]
+            pr = predict(rows, model)
+            errs += [abs(pr.get(r["idx"], 0) - r["actual"]) for r in rs if r.get("actual") is not None]
     return (sum(errs) / len(errs)) if errs else None, len(errs)
 
 

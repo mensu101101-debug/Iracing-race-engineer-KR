@@ -141,7 +141,7 @@ def build(s, meta, hist, oc, race=True):
                        for n, i in enumerate(idxs)]
             absent = [j for j, dd in drivers.items() if dd.get("class_id") == cid and not dd.get("hidden")
                       and j not in cars]                 # 등록했지만 안 나온 차 (출발 못 함)
-            rows_ir += [{"key": j, "ir": drivers[j].get("irating"), "pos": len(idxs) + 1 + n, "started": False}
+            rows_ir += [{"key": j, "ir": drivers[j].get("irating"), "pos": len(idxs) + 1 + n, "laps": 0}
                         for n, j in enumerate(absent)]
             deltas = {k_: round(v_) for k_, v_ in irlog.predict(rows_ir, MODEL).items()}
         rows = []
