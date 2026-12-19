@@ -42,7 +42,9 @@ app = root / "iRacing_Race_Engineer"
 (app / "data").mkdir(exist_ok=True)
 (app / "data" / "keep.txt").write_text("기록", encoding="utf-8")
 
-test = json.loads(get(f"https://api.github.com/repos/{REPO}/releases/tags/v0.5.0-test"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+from credits import VERSION as _V
+test = json.loads(get(f"https://api.github.com/repos/{REPO}/releases/tags/v{_V}-test"))
 z = sorted([a for a in test["assets"] if a["name"].endswith(".zip")], key=lambda a: a["updated_at"])[-1]
 print("업데이트할 테스트 버전:", test["tag_name"], z["size"])
 
@@ -52,7 +54,7 @@ import updater  # noqa: E402
 dummy = subprocess.Popen(["ping", "-n", "4", "127.0.0.1"], stdout=subprocess.DEVNULL)
 os.getpid = lambda: dummy.pid
 updater.APP_DIR = app
-updater.download_and_install({"latest": "v0.5.0-test", "zip_url": z["browser_download_url"], "zip_size": z["size"]},
+updater.download_and_install({"latest": f"v{_V}-test", "zip_url": z["browser_download_url"], "zip_size": z["size"]},
                              lambda p: None)
 exe = app / "iRacing_Race_Engineer.exe"
 t0 = time.time()
@@ -123,6 +125,7 @@ try:
     wn = (sset.get("meta") or {}).get("whats_new")
     news_ok = bool(wn and wn.get("body"))
     print("업데이트 알림(새로 추가된 것):", (wn or {}).get("title"), f"{len((wn or {}).get('body') or '')}자")
+    news_ok = news_ok and (wn or {}).get("version") == _V
 except Exception as e:
     print("업데이트 알림 확인 실패:", e)
 log = app / "data" / "console_log.txt"

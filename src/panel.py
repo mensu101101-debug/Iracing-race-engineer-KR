@@ -690,7 +690,10 @@ class Panel:
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.wfile.write(body)
+                except (ConnectionError, OSError):          # 창이 먼저 닫힘 → 무시
+                    pass
 
             def _host_ok(self):
                 return (self.headers.get("Host") or "").split(":")[0] in ("127.0.0.1", "localhost")
