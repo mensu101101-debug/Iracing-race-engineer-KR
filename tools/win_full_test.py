@@ -447,6 +447,8 @@ for i in range(12):
 print("  마지막 상태:", {k: s.get(k) for k in ("connected", "track", "session")})
 
 print("== 14. 언어 English로 바꾸기 → 자동으로 다시 켜짐")
+_d = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8-sig"))
+print("  바꾸기 전 저장된 값:", {k: _d.get(k) for k in ("language", "welcome_v05_done", "seen_version")})
 post("/api/settings", {"language": "en"})
 post("/api/action", {"name": "restart"})
 for _ in range(20):
@@ -486,9 +488,15 @@ if new_up:
             pg2.on("pageerror", lambda e: errs2.append(str(e)))
             pg2.goto(BASE + "/panel?native=1")
             pg2.wait_for_timeout(2500)
+            print("  영어 창 처음: 언어", pg2.is_visible("#langbox"), "· 알림", pg2.is_visible("#news"),
+                  "· 안내", pg2.is_visible("#welcome"), pg2.evaluate("JSON.stringify({w:SET.values.welcome_v05_done,s:SET.values.seen_version})"))
             if pg2.is_visible("#newsOk"):
                 pg2.click("#newsOk")
                 pg2.wait_for_timeout(600)
+            if pg2.is_visible("#welcome"):
+                (ok if "Do this before you drive" in pg2.inner_text("#welcome") else bad)("영어 안내 창 글자")
+                pg2.click("#wLater")
+                pg2.wait_for_timeout(400)
             navs2 = pg2.eval_on_selector_all(".nav button[data-p]", "els=>els.map(e=>e.dataset.p)")
             for p_ in navs2:
                 pg2.click(f'.nav button[data-p="{p_}"]', timeout=8000)
