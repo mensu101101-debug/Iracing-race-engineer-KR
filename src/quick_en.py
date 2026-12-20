@@ -138,6 +138,10 @@ def answer(question, ctx):
     if not q or not ctx or not ctx.get("connected", True):
         return None
 
+    if re.search(r"\bbored\b|boring|fun fact|trivia|tell me (a|something) (fun|interesting|cool)|tell me a story|\btmi\b|random fact", q):
+        import tmi
+        return tmi.pick()
+
     if re.search(r"radio check|comms check|do you (hear|copy|read) me|can you hear|how do you (hear|read|copy)", q):
         return "Radio check, loud and clear."
 

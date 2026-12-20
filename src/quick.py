@@ -147,6 +147,11 @@ def answer(question, ctx):
     if not q or not ctx or not ctx.get("connected", True):
         return None
 
+    # ---- 심심해 / 재밌는 얘기 → 모터스포츠 TMI
+    if re.search(r"심심|지루|재밌는(얘기|이야기|거)|재미있는(얘기|이야기|거)|tmi|티엠아이|잡학|썰풀|썰좀|아무얘기|아무이야기", q.lower()):
+        import tmi
+        return tmi.pick()
+
     # ---- 라디오 체크
     if re.search(r"(라디오|무전|오디오|레디오)(체크|테스트)|잘들려|들려$|들리나|들리냐|들리니", q):
         return "라디오 체크, 잘 들려."

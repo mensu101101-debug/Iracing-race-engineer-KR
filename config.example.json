@@ -102,5 +102,6 @@
   "elevenlabs_voice_id": "",
   "typecast_api_key": "",
   "typecast_voice_id": "",
-  "hotkeys_v051": true
+  "hotkeys_v051": true,
+  "ai_personality": "calm"
 }

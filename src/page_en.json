@@ -388,5 +388,12 @@
  "업데이트 완료 · v": "Update complete · what changed in v",
  "에서 바뀐 것": "",
  "종료할까요?": "Quit?",
- "설정 창을 닫으면 오버레이와 엔지니어도 같이 꺼져요.": "Closing the settings window also closes the overlays and the engineer."
+ "설정 창을 닫으면 오버레이와 엔지니어도 같이 꺼져요.": "Closing the settings window also closes the overlays and the engineer.",
+ "엔지니어 성격": "Engineer personality",
+ "말투": "Style",
+ "AI가 대답할 때의 성격이에요. 숫자 · 길이는 똑같고 말하는 느낌만 달라져요": "How the AI sounds when it answers. Numbers and length stay the same, only the tone changes",
+ "차분하게 (기본)": "Calm (default)",
+ "흥 넘치게": "Hyped",
+ "유머 있게": "Humorous",
+ "“심심해”, “재밌는 얘기 해줘”라고 하면 F1 · 모터스포츠 · 자동차 TMI를 하나씩 말해 줘요 (AI 키 없이도).": "Say “I'm bored” or “tell me a fun fact” and the engineer tells you an F1 · motorsport · car fact (works without an AI key too)."
 }
