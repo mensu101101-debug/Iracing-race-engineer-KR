@@ -254,6 +254,8 @@ class Voice:
             from i18n import is_en
             if not is_en():
                 text = fix_numbers(text)
+                text = re.sub(r"[ㅋ]{2,}", "크크크", text)       # 'ㅋㅋㅋ'는 소리 내서 '크크크'
+                text = re.sub(r"[ㅎ]{2,}", "흐흐", text)
             if c.get("tts_compact", True):
                 text = compact_text(text)
             device = resolve(c.get("audio_output_device"), "output")

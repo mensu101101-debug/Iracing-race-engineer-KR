@@ -405,7 +405,8 @@ function pgAI(page){
   });
   page.appendChild(panel(h("h3",{},"엔지니어 성격"),
     item("말투","AI가 대답할 때의 성격이에요. 숫자 · 길이는 똑같고 말하는 느낌만 달라져요",
-      sel([["calm","차분하게 (기본)"],["hype","흥 넘치게"],["humor","유머 있게"],["buddy","찐친 모드 (거친 반말 · 놀리기)"]],SET.values.ai_personality||"calm",x=>saveSet({ai_personality:x}))),
+      sel([["calm","차분하게 (기본)"],["hype","흥 넘치게"],["buddy","찐친 모드 (거친 반말 · 놀리기)"]],(SET.values.ai_personality==="humor"?"calm":SET.values.ai_personality)||"calm",x=>saveSet({ai_personality:x}))),
+    item("유머","말투와 따로 켜요. 가끔 대답 끝에 짧은 농담 (사고 · 데미지 같은 급한 상황에서는 안 해요)",sw(!!SET.values.ai_humor||SET.values.ai_personality==="humor",x=>saveSet({ai_humor:x}))),
     h("p",{class:"hint",html:"“심심해”, “재밌는 얘기 해줘”라고 하면 F1 · 모터스포츠 · 자동차 TMI를 하나씩 말해 줘요 (AI 키 없이도)."})));
   page.appendChild(panel(h("h3",{},"더 좋은 답변 (유료 · 선택)"),h("p",{class:"hint",html:"Claude · ChatGPT API 크레딧이 있을 때만. <b>Claude 앱 구독(Pro 등)과 API 크레딧은 결제가 따로</b>예요 (console.anthropic.com · platform.openai.com).<br>라디오 체크 · 간격 · 연료 · 전략 추천 같은 빠른 대답은 어느 쪽이든 AI 없이 바로 해요."}),
     h("div",{style:"padding:8px 0 12px"},modes),...prem));
