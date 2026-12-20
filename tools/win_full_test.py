@@ -448,7 +448,9 @@ print("  마지막 상태:", {k: s.get(k) for k in ("connected", "track", "sessi
 
 print("== 14. 언어 English로 바꾸기 → 자동으로 다시 켜짐")
 _d = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8-sig"))
-print("  바꾸기 전 저장된 값:", {k: _d.get(k) for k in ("language", "welcome_v05_done", "seen_version")})
+_kept = {k: _d.get(k) for k in ("language", "welcome_v05_done", "seen_version")}
+(ok if _kept["language"] == "ko" and _kept["welcome_v05_done"] is True and len(_d) > 30 else bad)(
+    f"화면을 마구 눌러도 config.json이 안 지워짐: {_kept} · 항목 {len(_d)}개")
 post("/api/settings", {"language": "en"})
 post("/api/action", {"name": "restart"})
 for _ in range(20):

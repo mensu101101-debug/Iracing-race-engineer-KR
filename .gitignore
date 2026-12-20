@@ -8,3 +8,4 @@ build/version_info.txt
 *.spec
 __pycache__/
 *.pyc
+*.tmp

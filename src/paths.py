@@ -38,14 +38,44 @@ def ensure_config():
     return cfg
 
 
+_CFG_LOCK = __import__("threading").Lock()
+
+
 def update_config(values):
-    """config.json에서 주어진 값만 바꿔 저장 (다른 값은 그대로)."""
+    """config.json에서 주어진 값만 바꿔 저장 (다른 값은 그대로).
+    여러 곳에서 동시에 저장해도 파일이 깨지거나 다른 설정이 지워지지 않게: 잠금 + 임시 파일에 쓰고 바꿔치기.
+    읽기에 실패하면(깨진 파일 등) 덮어쓰지 않음 → 키 · 설정을 잃지 않음."""
     import json
+    import os
+    import time as _time
     p = ensure_config()
-    try:
-        data = json.loads(p.read_text(encoding="utf-8-sig"))
-    except Exception:
-        data = {}
-    data.update(values)
-    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    return data
+    with _CFG_LOCK:
+        data = None
+        for _ in range(5):
+            try:
+                data = json.loads(p.read_text(encoding="utf-8-sig"))
+                break
+            except FileNotFoundError:
+                data = {}
+                break
+            except Exception:
+                _time.sleep(0.1)
+        if not isinstance(data, dict):
+            print("[설정] config.json을 읽지 못해서 이번 저장은 건너뜀 (기존 설정 보호)")
+            return dict(values)
+        data.update(values)
+        tmp = p.with_name(p.name + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        for i in range(10):
+            try:
+                os.replace(tmp, p)
+                break
+            except OSError:
+                if i == 9:
+                    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                    try:
+                        tmp.unlink()
+                    except OSError:
+                        pass
+                _time.sleep(0.05)
+        return data
