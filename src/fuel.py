@@ -243,20 +243,24 @@ class FuelModel:
         quali = [l["fuel_used"] for l in self.history.get("laps", [])
                  if l.get("session_type") in ("Qualify", "Lone Qualify", "Open Qualify") and l.get("fuel_used")]
         live = self.live_estimate()
+        is_live = False
         if cur:
             avg, src = sum(cur) / len(cur), "이번 세션"
         elif live and live["laps"] >= 0.5:               # 반 랩만 달려도 지금 주행으로 계산
             avg, src = live["per_lap"], f"실시간 추정 ({live['laps']:.1f}랩)"
+            is_live = True
         elif hist_all:
             avg, src = sum(hist_all[-10:]) / len(hist_all[-10:]), "지난 기록"
         elif live:
             avg, src = live["per_lap"], f"실시간 추정 ({live['laps']:.1f}랩)"
+            is_live = True
         else:
             avg, src = None, None
         last5 = cur[-5:]
         return {
             "avg": avg,
             "avg_source": src,
+            "avg_live": is_live,
             "live": live,
             "last5": sum(last5) / len(last5) if last5 else None,
             "quali": sum(quali[-5:]) / len(quali[-5:]) if quali else None,

@@ -159,7 +159,7 @@ class RelativeWindow:
         for i in range(self.n_ahead + 1 + self.n_behind):
             cells = {}
             for c, key in enumerate(cols):
-                size, bold, width, anchor, _t = CELL[key]
+                size, bold, width, anchor, _title = CELL[key]
                 w = tk.Label(frame, text="", font=F(size, "bold" if bold else "normal"), width=width, anchor=anchor,
                              pady=pad)
                 if key != "lic":

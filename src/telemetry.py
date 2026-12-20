@@ -200,7 +200,7 @@ def _incident_limit(v):
         return None
 
 
-def _t(v):
+def _time_s(v):
     """iRacing 랩타임 값 → 초 (없으면 None)."""
     try:
         v = float(v)
@@ -223,29 +223,29 @@ def session_results(si, drivers, my_idx):
             continue
         rows = [r for r in res if isinstance(r, dict)]
         summ = {"num": s.get("SessionNum"), "type": s.get("SessionType"), "name": s.get("SessionName")}
-        timed = [r for r in rows if _t(r.get("FastestTime"))]
+        timed = [r for r in rows if _time_s(r.get("FastestTime"))]
         if timed:
-            f = min(timed, key=lambda r: _t(r["FastestTime"]))
-            summ["fastest_overall"] = dict(who(f.get("CarIdx")), time_s=_t(f["FastestTime"]))
+            f = min(timed, key=lambda r: _time_s(r["FastestTime"]))
+            summ["fastest_overall"] = dict(who(f.get("CarIdx")), time_s=_time_s(f["FastestTime"]))
             mine = [r for r in timed if (drivers.get(r.get("CarIdx")) or {}).get("class_id") == my_cls]
             if mine:
-                f = min(mine, key=lambda r: _t(r["FastestTime"]))
-                summ["fastest_my_class"] = dict(who(f.get("CarIdx")), time_s=_t(f["FastestTime"]))
+                f = min(mine, key=lambda r: _time_s(r["FastestTime"]))
+                summ["fastest_my_class"] = dict(who(f.get("CarIdx")), time_s=_time_s(f["FastestTime"]))
         p1 = [r for r in rows if r.get("Position") == 1]
         if p1:
-            summ["p1_overall"] = dict(who(p1[0].get("CarIdx")), best_s=_t(p1[0].get("FastestTime")),
+            summ["p1_overall"] = dict(who(p1[0].get("CarIdx")), best_s=_time_s(p1[0].get("FastestTime")),
                                       laps=p1[0].get("LapsComplete"))
         cls_rows = [r for r in rows if (drivers.get(r.get("CarIdx")) or {}).get("class_id") == my_cls
                     and r.get("ClassPosition") is not None]
         if cls_rows:
             w = min(cls_rows, key=lambda r: r["ClassPosition"])
-            summ["p1_my_class"] = dict(who(w.get("CarIdx")), best_s=_t(w.get("FastestTime")),
+            summ["p1_my_class"] = dict(who(w.get("CarIdx")), best_s=_time_s(w.get("FastestTime")),
                                        laps=w.get("LapsComplete"))
         me = [r for r in rows if r.get("CarIdx") == my_idx]
         if me:
             m = me[0]
             summ["me"] = {"pos": m.get("Position"), "class_pos": (m.get("ClassPosition") or 0) + 1,
-                          "best_s": _t(m.get("FastestTime")), "laps": m.get("LapsComplete")}
+                          "best_s": _time_s(m.get("FastestTime")), "laps": m.get("LapsComplete")}
         out.append(summ)
     return out
 

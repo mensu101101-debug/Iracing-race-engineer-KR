@@ -250,7 +250,7 @@ class Overlay:
         tank = meta.get("tank_l")
         if fuel is not None and tank:
             d["fuel_frac"] = fuel / tank
-        live_src = str(a.get("avg_source") or "").startswith("실시간")
+        live_src = bool(a.get("avg_live"))
         cells["avg"] = ("평균 · 5랩 · 퀄리" + (" (추정)" if live_src else ""),
                         f"{f1(a.get('avg'))}  {f1(a.get('last5'))}  {f1(a.get('quali'))}", None)
         cells["inc"] = self._incidents(s, meta)

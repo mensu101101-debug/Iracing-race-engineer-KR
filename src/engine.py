@@ -494,7 +494,7 @@ class Engine:
             "my_pace": self.my_pace(s, meta) if v["source"] == "local" else None,   # 나 = 드라이버
             "_field_pace": self.field_pace(meta),     # 빠른 대답용 (AI에겐 안 보냄)
             "fuel_per_lap": {k: (round(v, 3) if isinstance(v, float) else v)
-                             for k, v in avgs.items() if k in ("avg", "last5", "quali", "push", "valid_count", "avg_source")},
+                             for k, v in avgs.items() if k in ("avg", "last5", "quali", "push", "valid_count", "avg_source", "avg_live")},
             "avg_lap_time": fmt_lap_time(self.fuel.lap_time_avg()),
             "recent_laps": [{"lap": l["lap"], "fuel_l": l["fuel_used"], "valid": l["valid"],
                              "time": fmt_lap_time(l.get("lap_time")),
