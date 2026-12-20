@@ -10,6 +10,9 @@ Made by: Minsoo Seo (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Se
   - The Korean glossary (corrections) is not used in English mode.
 - Settings, API keys and records stay as they are.
 
+### Fixed
+- Changing many settings very quickly could corrupt config.json and **wipe API keys and settings**. Saves no longer collide, and a file that can't be read is never overwritten.
+
 Report a bug: Discord @chiyokokutsuki
 
 ---
