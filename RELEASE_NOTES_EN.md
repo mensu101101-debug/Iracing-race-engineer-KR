@@ -1,3 +1,25 @@
+## iRacing Race Engineer KR v0.5.3 — Engineer personality · fun facts
+
+Made by: Minsoo Seo (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo
+
+### Engineer personality (Settings → AI keys → Engineer personality)
+- **Style**: Calm (default, same as before) / Hyped / Best buddy (rough banter and teasing).
+  - Best buddy keeps it to mild words and never uses insults about region, gender, politics, the dead or looks.
+- **Humor**: a separate switch. Now and then the engineer ends an answer with a short joke.
+- Whatever the personality, numbers stay exact and answers stay at 2 sentences max. In urgent moments like crashes or damage it goes straight to the point.
+- The personality only changes how the AI answers. Automatic callouts like "Box box" stay the same.
+
+### Motorsport fun facts
+- Say "I'm bored" or "tell me a fun fact" and the engineer tells you an F1 · motorsport · car fact (works without an AI key).
+- **Fun fact level**: Casual · Fan · Driver, 50 facts each. No repeats until all 50 have been told.
+
+### Fixed
+- English mode no longer sends the Korean glossary to the AI.
+
+Report a bug: Discord @chiyokokutsuki
+
+---
+
 ## iRacing Race Engineer KR v0.5.2 — English version
 
 Made by: Minsoo Seo (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo

@@ -565,6 +565,43 @@ with guard("10. 연습 · 예선 세션 (레이스가 아닐 때)"):
 print("\n" + "=" * 60)
 for n_ in NOTES:
     print("참고:", n_)
+print("== 성격 · 유머 · TMI")
+try:
+    import ai_engineer as _ae
+    import tmi as _tmi
+    import quick as _q
+    for pers, word in (("calm", None), ("hype", "에너지"), ("buddy", "찐친")):
+        sp = _ae.system_prompt({"ai_personality": pers})
+        if word and word not in sp:
+            bad(f"성격 {pers} 문장이 프롬프트에 없음")
+        if "유머:" in sp:
+            bad(f"유머를 안 켰는데 {pers}에 유머가 들어감")
+    if "유머:" not in _ae.system_prompt({"ai_personality": "buddy", "ai_humor": True}):
+        bad("유머 켜기가 반영 안 됨")
+    if "유머:" not in _ae.system_prompt({"ai_personality": "humor"}):
+        bad("예전 '유머 있게' 값이 유머 켜짐으로 안 바뀜")
+    if "혐오" not in _ae.system_prompt({"ai_personality": "buddy"}):
+        bad("찐친 모드에 혐오 표현 금지가 없음")
+    for lv in ("casual", "fan", "driver"):
+        facts = _tmi.LEVELS[lv]
+        if len(facts) != 50 or len(set(f[0] for f in facts)) != 50 or any(not (k and e) for k, e in facts):
+            bad(f"TMI {lv}: 50개 · 중복 없음 · 영어 있음이 아님")
+        _tmi._left.pop(lv, None)
+        got = {_tmi.pick(lv) for _ in range(50)}
+        if len(got) != 50:
+            bad(f"TMI {lv}: 50번 뽑았는데 겹침 ({len(got)}개)")
+    _tmi.LEVEL = "driver"
+    a = _q.answer("심심해", {"connected": True})
+    if not a or a not in [k for k, _ in _tmi.FACTS_DRIVER]:
+        bad(f"'심심해' → 드라이버 TMI가 아님: {a}")
+    if _q.answer("앞차 얘기해줘 몇 초야", {"connected": True}) in [k for k, _ in _tmi.FACTS_DRIVER]:
+        bad("앞차 질문이 TMI로 빠짐")
+    _tmi.LEVEL = "casual"
+    import voice as _v
+    print("  성격 3종 · 유머 · TMI 150개 확인")
+except Exception as e:
+    bad(f"성격 · TMI 테스트 오류: {e}")
+
 if PROBLEMS:
     print(f"문제 {len(PROBLEMS)}개:")
     for p in PROBLEMS:

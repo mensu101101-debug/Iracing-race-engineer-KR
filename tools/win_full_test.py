@@ -131,6 +131,11 @@ st, r = post("/api/settings", {"hotkeys": dict(values.get("hotkeys") or {}, brie
 disk = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8-sig"))
 (ok if (disk.get("hotkeys") or {}).get("briefing") == "f13" else bad)(f"단축키 저장 → {disk.get('hotkeys')}")
 post("/api/settings", {"hotkeys": values.get("hotkeys")})
+st, r = post("/api/settings", {"ai_personality": "buddy", "ai_humor": True, "tmi_level": "driver"})
+disk = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8-sig"))
+(ok if st == 200 and disk.get("ai_personality") == "buddy" and disk.get("ai_humor") is True and disk.get("tmi_level") == "driver"
+ else bad)(f"성격 · 유머 · TMI 난이도 저장 → {disk.get('ai_personality')} {disk.get('ai_humor')} {disk.get('tmi_level')}")
+post("/api/settings", {"ai_personality": "calm", "ai_humor": False, "tmi_level": "casual"})
 st, r = post("/api/settings", {"auto": {"voice_auto_incidents": False}})
 (ok if st == 200 else bad)(f"자동 알림 묶음 저장 → {st}")
 post("/api/settings", {"auto": {"voice_auto_incidents": True}})
