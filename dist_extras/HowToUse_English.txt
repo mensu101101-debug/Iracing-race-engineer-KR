@@ -1,0 +1,58 @@
+iRacing Race Engineer KR — How to use (English)
+================================================
+Made by Minsoo Seo (TRL Racing / TorqueLINE Racing)
+Discord @chiyokokutsuki · iRacing Minsoo Seo
+Questions and bug reports: Discord above. No redistribution without permission (see LICENSE.txt).
+
+
+What it does
+------------
+1) Engineer window (dashboard card): fuel left and laps left (big), fuel bar with the fuel needed
+   to the checkered, strategy, average use, target/last lap, next pit, stints, incidents,
+   fuel to add, laps to the checkered, where to save
+2) Relative: cars ahead/behind on track with live gaps, lap-up (red) / lapped (blue) / in pit (gray),
+   iRating and SR colors
+3) Standings (off by default): standings by class, flags, iRating change estimate (green/red),
+   tires (dry/wet) and more
+4) Spotter: radar or bars on both sides of the screen, how many meters a car overlaps
+5) Voice: answers when you ask. Incidents and "Incident ahead." are announced by default
+6) AI race engineer: hold F5 and talk, it answers by voice
+   (strategy, where to save fuel, damage, gap and pace of the cars around you, ...)
+
+
+1. First time only
+------------------
+(1) Unzip anywhere (e.g. C:\iRacing_Race_Engineer). No Python install needed.
+
+(2) Start iRacing_Race_Engineer.exe (or 1_실행_iRacing.bat)
+    - First you choose the language: pick English.
+      You can change it later in Settings → Team · tools → Language (the program restarts).
+    - The settings window is the program itself. Minimize it during races.
+      Closing it asks "Quit?" → Yes closes the overlays and the engineer too.
+    - Go through the 5 steps of the "Do this before you drive" guide:
+        1 place the overlays  2 AI key  3 voice and volume  4 hotkeys / wheel buttons  5 what to show
+
+(3) AI key (only needed for questions. Overlays and voice alerts work without one)
+    - Settings → AI keys
+        1 "Get a key" → create a key on the site and copy it
+          · Groq (default, free, fastest): sign up (no card) → API Keys → Create API Key
+          · Gemini (backup, free): Google login → Get API key → Create API key
+        2 Paste it with Ctrl+V → Save
+        3 "Test connection" → "Connected" means OK
+    - One key is enough. With both, the other AI answers when one is blocked.
+    - A key is like a password: never show it to anyone or share config.json.
+
+
+2. While racing
+---------------
+- F5: ask the engineer (e.g. "How far is the car ahead?", "How many laps of fuel?", "When do I pit?",
+  "Strategy?", "Where do I save?", "Any damage?", "What position am I?")
+- F6: overlays on → move mode → off
+- Change hotkeys and wheel buttons in Settings → Hotkeys · wheel buttons
+- Voice: Settings → Voice · sound (English Edge voices, other engines, radio effect, preview)
+
+
+3. Updates
+----------
+- The program checks for updates when it starts and can update itself.
+- config.json (keys, settings) and the data folder (records) are kept.

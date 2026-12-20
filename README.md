@@ -2,6 +2,9 @@
 
 iRacing용 **한국어 AI 레이스 엔지니어 + 연료 계산기 + Relative** 오버레이.
 
+> **English**: since v0.5.2 the whole app (settings, overlays, voice, AI answers, speech recognition) is also available in English.
+> Pick English on first start, or later in Settings → Team · tools → Language. See `HowToUse_English.txt` in the download.
+
 > 제작: **서민수** (TRL Racing / TorqueLINE Racing)
 > Discord **@chiyokokutsuki** · iRacing **Minsoo Seo**
 > 문의·버그 제보는 Discord로. **무단 재배포 금지** — [LICENSE.txt](LICENSE.txt) 참고
