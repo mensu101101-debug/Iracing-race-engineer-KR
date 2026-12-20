@@ -394,8 +394,12 @@
  "AI가 대답할 때의 성격이에요. 숫자 · 길이는 똑같고 말하는 느낌만 달라져요": "How the AI sounds when it answers. Numbers and length stay the same, only the tone changes",
  "차분하게 (기본)": "Calm (default)",
  "흥 넘치게": "Hyped",
- "“심심해”, “재밌는 얘기 해줘”라고 하면 F1 · 모터스포츠 · 자동차 TMI를 하나씩 말해 줘요 (AI 키 없이도).": "Say “I'm bored” or “tell me a fun fact” and the engineer tells you an F1 · motorsport · car fact (works without an AI key too).",
  "찐친 모드 (거친 반말 · 놀리기)": "Best buddy (rough banter · teasing)",
  "유머": "Humor",
- "말투와 따로 켜요. 가끔 대답 끝에 짧은 농담 (사고 · 데미지 같은 급한 상황에서는 안 해요)": "Separate from the style. Now and then a short joke at the end (never in urgent moments like crashes or damage)"
+ "말투와 따로 켜요. 가끔 대답 끝에 짧은 농담 (사고 · 데미지 같은 급한 상황에서는 안 해요)": "Separate from the style. Now and then a short joke at the end (never in urgent moments like crashes or damage)",
+ "TMI 난이도": "Fun fact level",
+ "“심심해”, “재밌는 얘기 해줘”라고 하면 F1 · 모터스포츠 · 자동차 TMI를 하나씩 말해 줘요 (AI 키 없이도, 난이도마다 50개)": "Say “I'm bored” or “tell me a fun fact” and the engineer tells you an F1 · motorsport · car fact (works without an AI key, 50 per level)",
+ "일반인 (누구나 아는 재미)": "Casual (fun for anyone)",
+ "시청자 (레이스 팬 · 명장면)": "Fan (race history · famous moments)",
+ "드라이버 (셋업 · 주행 기술)": "Driver (setup · driving technique)"
 }

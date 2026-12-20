@@ -502,6 +502,7 @@ class AIEngineer:
         if self.cfg.get("quick_answers", True):
             try:
                 import quick
+                __import__("tmi").LEVEL = self.cfg.get("tmi_level") or "casual"
                 fast = quick.answer(question, full)
             except Exception as e:
                 fast = None

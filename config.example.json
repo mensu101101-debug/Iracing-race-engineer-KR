@@ -104,5 +104,6 @@
   "typecast_voice_id": "",
   "hotkeys_v051": true,
   "ai_personality": "calm",
-  "ai_humor": false
+  "ai_humor": false,
+  "tmi_level": "casual"
 }
