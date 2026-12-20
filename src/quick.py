@@ -139,6 +139,10 @@ def _strategy_answer(ctx):
 
 def answer(question, ctx):
     """바로 대답할 수 있으면 문장을, 아니면 None (→ AI)."""
+    from i18n import is_en
+    if is_en():
+        import quick_en
+        return quick_en.answer(question, ctx)
     q = _n(question)
     if not q or not ctx or not ctx.get("connected", True):
         return None

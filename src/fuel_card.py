@@ -7,6 +7,7 @@
   save   : 아낄 곳                                  — 한 줄 전체 칸
   나머지 : 작은 칸 (2개씩 나란히)
 캔버스에 그려서 둥근 모서리 · 칸 배경을 냄 (바깥은 투명 색 → 둥근 카드만 보임)."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 KEY = "#010203"            # 투명하게 처리되는 색 (spotter_window와 같음)
 WIDE = {"fuel", "bar", "strat", "save"}
@@ -94,7 +95,7 @@ def draw(cv, F, T, d, items, move=False, keyed=True):
             x = P
             if d.get("show_title"):
                 cv.create_oval(x, oy + 7 * s, x + 8 * s, oy + 15 * s, fill=acc, outline="")
-                cv.create_text(x + 14 * s, oy + 11 * s, text=d.get("title", "엔지니어"), anchor="w",
+                cv.create_text(x + 14 * s, oy + 11 * s, text=d.get("title", _t('엔지니어')), anchor="w",
                                fill=text, font=F(10, "bold"))
             if d.get("show_session") and d.get("session"):
                 t = d["session"]
@@ -112,7 +113,7 @@ def draw(cv, F, T, d, items, move=False, keyed=True):
             tid = cv.create_text(P, oy + 26 * s, text=fu, anchor="w", fill="#ffffff", font=F(26, "bold"))
             x2 = cv.bbox(tid)[2]
             cv.create_text(x2 + 4 * s, oy + 33 * s, text="L", anchor="w", fill=label, font=F(12, "bold"))
-            cv.create_text(W - P, oy + 9 * s, text="남은 랩", anchor="e", fill=label, font=F(9))
+            cv.create_text(W - P, oy + 9 * s, text=_t('남은 랩'), anchor="e", fill=label, font=F(9))
             cv.create_text(W - P, oy + 32 * s, text=lp, anchor="e", fill=d.get("laps_color") or c("accent"),
                            font=F(20, "bold"))
         elif kind == "bar":
@@ -129,15 +130,15 @@ def draw(cv, F, T, d, items, move=False, keyed=True):
                 nx = bx1 + (bx2 - bx1) * need
                 cv.create_rectangle(nx - 1 * s, by - 4 * s, nx + 1 * s, by + bh + 4 * s, fill="#ffffff", outline="")
                 anchor = "e" if need > 0.75 else ("w" if need < 0.25 else "center")
-                cv.create_text(nx, by + bh + 6 * s, text="체커까지", anchor={"e": "ne", "w": "nw"}.get(anchor, "n"),
+                cv.create_text(nx, by + bh + 6 * s, text=_t('체커까지'), anchor={"e": "ne", "w": "nw"}.get(anchor, "n"),
                                fill="#c9d1db", font=F(8))
         elif kind == "strat":
             hot = d.get("strat_hot")
             col = acc if hot else c("text")
             rounded(cv, P, oy, W - P, oy + 42 * s, 10 * s, fill=mix(bg, acc, 0.16 if hot else 0.08), outline="")
             cv.create_rectangle(P, oy + 6 * s, P + 4 * s, oy + 36 * s, fill=acc, outline="")
-            cv.create_text(P + 14 * s, oy + 12 * s, text="전략", anchor="w", fill=acc, font=F(8, "bold"))
-            cv.create_text(P + 14 * s, oy + 29 * s, text=d.get("strat_txt", "계산 중"), anchor="w",
+            cv.create_text(P + 14 * s, oy + 12 * s, text=_t('전략'), anchor="w", fill=acc, font=F(8, "bold"))
+            cv.create_text(P + 14 * s, oy + 29 * s, text=d.get("strat_txt", _t('계산 중')), anchor="w",
                            fill="#ffffff" if hot else col, font=F(12, "bold"))
             if d.get("strat_mode"):
                 cv.create_text(W - P - 10 * s, oy + 21 * s, text=d["strat_mode"], anchor="e", fill=acc,

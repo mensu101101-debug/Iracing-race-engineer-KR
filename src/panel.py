@@ -8,6 +8,7 @@
 - 오버레이마다 탭: 배치 · 보이기 · 일반 · 내용 · 헤더
 - 안전: 127.0.0.1에서만 열리고, 바꾸는 요청은 이번 실행에서만 쓰는 비밀 토큰이 있어야 받음.
   API 키는 패널에 다시 보여 주지 않음 (끝 4자리만). 새 키를 넣을 때만 받음"""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import asyncio
 import json
@@ -30,7 +31,7 @@ SECRET_KEYS = ["groq_api_key", "gemini_api_key", "anthropic_api_key", "openai_ap
                "typecast_api_key"]
 # 패널에서 바꿀 수 있는 일반 설정 (여기 없는 키는 무시)
 SETTINGS_KEYS = {
-    "welcome_v05_done", "seen_version",
+    "welcome_v05_done", "seen_version", "language",
     "ai_mode", "claude_model", "openai_models",
     "audio_output_device", "edge_voice", "edge_rate", "output_gain", "radio_effect", "tts_compact",
     "voice_engine", "gemini_voice", "elevenlabs_voice_id", "typecast_voice_id",
@@ -40,7 +41,7 @@ SETTINGS_KEYS = {
     "cover_mode", "cover_size", "cover_x", "cover_y", "cover_bg", "cover_bg_color", "cover_bg_opacity",
     "hotkeys", "voice_auto_briefing_s", "panel_on_start", "check_updates", "show_console",
 }
-SAMPLE = "이번 랩 박스, 박스. 연료 사십오 리터 넣을 거야. 앞차랑 일 점 이 초."
+SAMPLE = _t('이번 랩 박스, 박스. 연료 사십오 리터 넣을 거야. 앞차랑 일 점 이 초.')
 
 
 def edge_path():
@@ -57,7 +58,7 @@ def edge_path():
     return None
 
 
-PANEL_TITLE = "Race Engineer KR · 설정"
+PANEL_TITLE = _t('Race Engineer KR · 설정')
 
 
 def open_native_window(url, data_dir):
@@ -142,12 +143,44 @@ def _vkey(v):
         return (0,)
 
 
+_PAGE_CACHE = None
+
+
+def page_html():
+    """설정 창 HTML. 영어면 한국어 글자 덩어리를 page_en.json으로 바꿔서 (긴 것부터)."""
+    global _PAGE_CACHE
+    if _PAGE_CACHE is None:
+        from panel_page import PAGE
+        from i18n import is_en
+        page = PAGE
+        if is_en():
+            try:
+                from paths import resource
+                d = json.loads(resource("page_en.json").read_text(encoding="utf-8"))
+                import re as _re
+
+                def _sub(m):
+                    raw = m.group(0)
+                    k = raw.strip()
+                    if k not in d:
+                        return raw
+                    i = raw.index(k)
+                    return raw[:i] + d[k] + raw[i + len(k):]
+                page = _re.sub("[^\"'`<>{}\n$\\\\]*[\uac00-\ud7a3][^\"'`<>{}\n$\\\\]*", _sub, page)
+                page = page.replace('<html lang="ko">', '<html lang="en">')
+            except Exception as e:
+                print(f"[language] page_en.json: {e}")
+        _PAGE_CACHE = page
+    return _PAGE_CACHE
+
+
 def whats_new(version, seen=None):
     """RELEASE_NOTES.md에서 '본 버전(seen)'보다 새 버전들 부분 (업데이트 후 '새로 추가된 것' 알림).
     0.4에서 바로 0.5.1로 오면 0.5.1 + 0.5.0 내용을 같이 보여 줌."""
     try:
         from paths import resource
-        text = resource("RELEASE_NOTES.md").read_text(encoding="utf-8")
+        from i18n import is_en
+        text = resource("RELEASE_NOTES_EN.md" if is_en() else "RELEASE_NOTES.md").read_text(encoding="utf-8")
     except Exception:
         return None
     import re as _re
@@ -159,7 +192,7 @@ def whats_new(version, seen=None):
         j = text.find("\n---", m.start())
         body = text[m.start():j if j > 0 else None].strip().splitlines()
         title = body[0].lstrip("# ").strip()
-        rest = [l for l in body[1:] if not l.startswith("제작:") and "버그 제보" not in l]
+        rest = [l for l in body[1:] if not l.startswith(_t('제작:')) and _t('버그 제보') not in l]
         parts.append((v, title, "\n".join(rest).strip()))
         if len(parts) >= 3:
             break
@@ -168,12 +201,12 @@ def whats_new(version, seen=None):
     if len(parts) == 1:
         return {"version": version, "title": parts[0][1], "body": parts[0][2]}
     body = "\n\n".join(f"### ★ v{v} — {t.split('—', 1)[-1].strip()}\n{b}" for v, t, b in parts)
-    return {"version": version, "title": f"v{parts[-1][0]} → v{version}에서 바뀐 것", "body": body}
+    return {"version": version, "title": _f('v{0} → v{1}에서 바뀐 것', parts[-1][0], version), "body": body}
 
 
 def mask(v):
     v = (v or "").strip()
-    return ("•••• " + v[-4:]) if len(v) > 8 else ("설정됨" if v else "")
+    return ("•••• " + v[-4:]) if len(v) > 8 else (_t('설정됨') if v else "")
 
 
 _EXAMPLE = None
@@ -273,7 +306,7 @@ class UiBridge:
         box, ev = {}, threading.Event()
         self.q.put((fn, box, ev))
         if not ev.wait(timeout):
-            raise TimeoutError("화면이 바빠서 응답이 늦어요")
+            raise TimeoutError(_t('화면이 바빠서 응답이 늦어요'))
         if "e" in box:
             raise box["e"]
         return box.get("v")
@@ -353,13 +386,13 @@ class Panel:
                             self.proc, self.proc_started, self.proc_native = q, time.time(), False
                         continue
                     if self.proc_native:                          # 전용 창은 '예'를 눌러야 0으로 닫힘
-                        self._closed("설정 창 종료")
+                        self._closed(_t('설정 창 종료'))
                         return
                     if time.time() - self.proc_started > 3:
-                        self._closed("창 닫힘")
+                        self._closed(_t('창 닫힘'))
                         return
                 if self.closing_at and time.time() - self.closing_at > 3 and self.last_seen < self.closing_at:
-                    self._closed("창 닫힘 신호")
+                    self._closed(_t('창 닫힘 신호'))
                     return
             except Exception as e:
                 print(f"[패널] 창 감시: {e}")
@@ -416,7 +449,8 @@ class Panel:
         except Exception:
             classes = []
         return {
-            "values": values,
+            "values": dict(values, edge_voice=__import__("voice").voice_for_lang(values.get("edge_voice")))
+            if "edge_voice" in values else values,
             "keys": {k: mask(c.get(k)) for k in SECRET_KEYS},
             "has_key": has_any_key(c),
             "overlays": overlays,
@@ -433,6 +467,7 @@ class Panel:
                 "items": {k: v for k, v in ovcfg.ITEMS.items()},
                 "cover_url": f"http://127.0.0.1:{cfg_get(c, 'cover_port')}/cover",
                 "overlay_urls": {},
+                "lang": __import__("i18n").LANG,
                 "whats_new": whats_new(self.version, c.get("seen_version")) if str(c.get("seen_version") or "") != self.version
                 else None,
             },
@@ -454,7 +489,7 @@ class Panel:
                     status = "error"
                 else:
                     status = "ok"
-                    devs = [f"{d['name']} (버튼 {d['buttons']}개)" for d in (w.devices or [])]
+                    devs = [_f('{0} (버튼 {1}개)', d['name'], d['buttons']) for d in (w.devices or [])]
             except Exception:
                 status = "error"
         return {"binds": binds, "devices": devs, "status": status}
@@ -483,7 +518,7 @@ class Panel:
             hk = {str(k): str(v).lower().strip() for k, v in (clean["hotkeys"] or {}).items() if v is not None}
             dup = [v for v in hk.values() if v and list(hk.values()).count(v) > 1]
             if dup:
-                raise ValueError(f"'{dup[0]}' 키가 두 기능에 같이 지정돼 있어요")
+                raise ValueError(_f("'{0}' 키가 두 기능에 같이 지정돼 있어요", dup[0]))
             clean["hotkeys"] = hk
         if "ai_mode" in clean and clean["ai_mode"] not in ("free", "claude", "openai"):
             clean["ai_mode"] = "free"
@@ -521,7 +556,7 @@ class Panel:
         name = data.get("key")
         val = (data.get("value") or "").strip() or (self.cfg.get(name) or "").strip()
         if not val:
-            return {"ok": False, "msg": "키를 먼저 넣어주세요"}
+            return {"ok": False, "msg": _t('키를 먼저 넣어주세요')}
         try:
             p = next((p for p in PROVIDERS if p["key"] == name), None)
             if p:
@@ -529,17 +564,17 @@ class Panel:
             else:
                 pr = next(p for p in PREMIUM if p["key"] == name)
                 ok = test_premium(pr["id"], val)
-            return {"ok": bool(ok), "msg": "연결 성공" if ok else "모델이 없어요"}
+            return {"ok": bool(ok), "msg": _t('연결 성공') if ok else _t('모델이 없어요')}
         except Exception as e:
             low = str(e).lower()
             if any(k in low for k in ("401", "403", "invalid", "api key", "authentication", "unauthorized")):
-                msg = "키가 틀렸어요. 다시 복사해 주세요"
+                msg = _t('키가 틀렸어요. 다시 복사해 주세요')
             elif any(k in low for k in ("credit", "quota", "billing", "insufficient")):
-                msg = "크레딧이 없어요 (API 결제 페이지에서 충전)"
+                msg = _t('크레딧이 없어요 (API 결제 페이지에서 충전)')
             elif any(k in low for k in ("connect", "timeout", "timed out")):
-                msg = "인터넷 연결을 확인해 주세요"
+                msg = _t('인터넷 연결을 확인해 주세요')
             else:
-                msg = f"오류: {str(e)[:80]}"
+                msg = _f('오류: {0}', str(e)[:80])
             return {"ok": False, "msg": msg}
 
     def devices(self):
@@ -551,21 +586,25 @@ class Panel:
             try:
                 import edge_tts
                 vs = asyncio.run(edge_tts.list_voices())
-                self._edge_voices = [v["ShortName"] for v in vs if v["Locale"].startswith("ko-")]
+                from i18n import is_en
+                pre = "en-" if is_en() else "ko-"
+                self._edge_voices = [v["ShortName"] for v in vs if v["Locale"].startswith(pre)]
             except Exception:
-                return ["ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural", "ko-KR-SunHiNeural"]
+                from i18n import is_en
+                return (["en-US-GuyNeural", "en-US-AndrewMultilingualNeural", "en-GB-RyanNeural", "en-US-AriaNeural"]
+                        if is_en() else ["ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural", "ko-KR-SunHiNeural"])
         return self._edge_voices
 
     def tts_voices(self, engine):
         from tts_engines import list_eleven_voices, list_typecast_voices
         key = (self.cfg.get(f"{engine}_api_key") or "").strip()
         if not key:
-            return {"ok": False, "msg": "키를 먼저 넣고 저장해 주세요"}
+            return {"ok": False, "msg": _t('키를 먼저 넣고 저장해 주세요')}
         try:
             vs = (list_eleven_voices if engine == "elevenlabs" else list_typecast_voices)(key)
             return {"ok": True, "voices": [{"id": vid, "name": label} for vid, label in vs]}
         except Exception as e:
-            return {"ok": False, "msg": f"목록을 못 불러왔어요: {str(e)[:80]}"}
+            return {"ok": False, "msg": _f('목록을 못 불러왔어요: {0}', str(e)[:80])}
 
     def preview(self, overrides):
         settings = dict(self.cfg)
@@ -578,7 +617,7 @@ class Panel:
         m = self._mic
         if m["running"]:
             return m
-        m.update(running=True, done=False, level=0, ok=None, msg="듣는 중... 말해 보세요")
+        m.update(running=True, done=False, level=0, ok=None, msg=_t('듣는 중... 말해 보세요'))
 
         def run():
             try:
@@ -595,9 +634,9 @@ class Panel:
                         peak = max(peak, lv)
                         m["level"] = min(100, int(lv * 1000))
                 ok = peak > 0.02
-                m.update(ok=ok, msg="잘 들려요" if ok else "소리가 거의 안 들려요. 다른 마이크를 고르거나 Windows 마이크 볼륨을 올려 보세요.")
+                m.update(ok=ok, msg=_t('잘 들려요') if ok else _t('소리가 거의 안 들려요. 다른 마이크를 고르거나 Windows 마이크 볼륨을 올려 보세요.'))
             except Exception as e:
-                m.update(ok=False, msg=f"마이크를 열 수 없어요: {str(e)[:80]}")
+                m.update(ok=False, msg=_f('마이크를 열 수 없어요: {0}', str(e)[:80]))
             m.update(running=False, done=True, level=0)
         threading.Thread(target=run, daemon=True).start()
         return m
@@ -606,7 +645,7 @@ class Panel:
         try:
             import keyboard
         except Exception:
-            return {"ok": False, "msg": "키 입력 부품이 없어요. 목록에서 골라 주세요"}
+            return {"ok": False, "msg": _t('키 입력 부품이 없어요. 목록에서 골라 주세요')}
         res = {}
 
         def grab():
@@ -619,22 +658,22 @@ class Panel:
         t.join(6)
         if res.get("k"):
             return {"ok": True, "key": res["k"]}
-        return {"ok": False, "msg": "키 입력이 없었어요. 다시 해 보세요"}
+        return {"ok": False, "msg": _t('키 입력이 없었어요. 다시 해 보세요')}
 
     def wheel_capture(self, action):
         from wheel import describe, same
         gw = self.hooks.get("get_wheel")
         w = gw() if gw else None
         if w is None or not getattr(w, "ready", True):
-            return {"ok": False, "msg": "휠·컨트롤러를 찾는 중이에요. 1~2초 뒤에 다시 눌러 주세요"}
+            return {"ok": False, "msg": _t('휠·컨트롤러를 찾는 중이에요. 1~2초 뒤에 다시 눌러 주세요')}
         if not w.ok:
-            return {"ok": False, "msg": f"휠 버튼 기능을 켤 수 없어요: {w.error}"}
+            return {"ok": False, "msg": _f('휠 버튼 기능을 켤 수 없어요: {0}', w.error)}
         box, ev = {}, threading.Event()
         w.capture(lambda b: (box.update(b=b), ev.set()), timeout=7)
         ev.wait(8)
         b = box.get("b")
         if not b:
-            return {"ok": False, "msg": "버튼 입력이 없었어요. 다시 해 보세요"}
+            return {"ok": False, "msg": _t('버튼 입력이 없었어요. 다시 해 보세요')}
         binds = dict(self.cfg.get("wheel_buttons") or {})
         moved = [k for k, x in binds.items() if k != action and same(x, b)]
         for k in moved:
@@ -642,7 +681,7 @@ class Panel:
         binds[action] = b
         self.cfg["wheel_buttons"] = binds
         self.save_cfg({"wheel_buttons": binds})
-        msg = describe(b) + ("  (다른 기능에 있던 같은 버튼은 지웠어요)" if moved else "")
+        msg = describe(b) + (_t('  (다른 기능에 있던 같은 버튼은 지웠어요)') if moved else "")
         return {"ok": True, "msg": msg, "wheel": self.wheel_info()}
 
     def wheel_clear(self, action):
@@ -658,9 +697,9 @@ class Panel:
         from paths import APP_DIR, DATA_DIR
         ext = Path(filename or "image.png").suffix.lower()
         if ext not in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"):
-            raise ValueError("그림 파일(png · jpg · gif · webp · bmp)만 돼요")
+            raise ValueError(_t('그림 파일(png · jpg · gif · webp · bmp)만 돼요'))
         if len(data) > 25 * 1024 * 1024:
-            raise ValueError("25MB보다 작은 그림을 골라 주세요")
+            raise ValueError(_t('25MB보다 작은 그림을 골라 주세요'))
         d = DATA_DIR / "cover"
         d.mkdir(parents=True, exist_ok=True)
         for old in d.glob("cover_image.*"):
@@ -707,8 +746,7 @@ class Panel:
                 path = self.path.split("?")[0]
                 try:
                     if path in ("/", "/panel"):
-                        from panel_page import PAGE
-                        return self._send(200, PAGE.replace("__TOKEN__", panel.token), "text/html; charset=utf-8")
+                        return self._send(200, page_html().replace("__TOKEN__", panel.token), "text/html; charset=utf-8")
                     if path in ("/icon.png", "/favicon.ico", "/favicon.png"):
                         from paths import resource
                         name = "assets/icon.ico" if path.endswith(".ico") else "assets/icon.png"

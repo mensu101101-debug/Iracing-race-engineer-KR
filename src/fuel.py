@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """연료 계산: 랩별 소모량, 평균/지난 5랩/퀄리, 구간별 연료 지도, 브레이킹 구간 찾기."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import json
 import re
@@ -245,14 +246,14 @@ class FuelModel:
         live = self.live_estimate()
         is_live = False
         if cur:
-            avg, src = sum(cur) / len(cur), "이번 세션"
+            avg, src = sum(cur) / len(cur), _t('이번 세션')
         elif live and live["laps"] >= 0.5:               # 반 랩만 달려도 지금 주행으로 계산
-            avg, src = live["per_lap"], f"실시간 추정 ({live['laps']:.1f}랩)"
+            avg, src = live["per_lap"], _f('실시간 추정 ({0:.1f}랩)', live['laps'])
             is_live = True
         elif hist_all:
-            avg, src = sum(hist_all[-10:]) / len(hist_all[-10:]), "지난 기록"
+            avg, src = sum(hist_all[-10:]) / len(hist_all[-10:]), _t('지난 기록')
         elif live:
-            avg, src = live["per_lap"], f"실시간 추정 ({live['laps']:.1f}랩)"
+            avg, src = live["per_lap"], _f('실시간 추정 ({0:.1f}랩)', live['laps'])
             is_live = True
         else:
             avg, src = None, None

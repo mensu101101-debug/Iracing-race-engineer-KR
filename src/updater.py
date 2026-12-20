@@ -4,6 +4,7 @@
 - 지금 버전보다 높으면 알림 창: [지금 업데이트] [다운로드 페이지] [나중에]
 - 지금 업데이트 (EXE 버전만): 새 zip을 받아 풀고 → 프로그램을 끈 뒤 파일을 바꾸고 → 다시 켬
   config.json(키·설정)과 data 폴더(주행 기록)는 그대로 둠"""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import json
 import os
@@ -88,7 +89,7 @@ def download_and_install(info, progress=None):
     # zip 안의 실행 파일이 있는 폴더 찾기
     exe = next(out.rglob(f"{EXE_NAME}.exe"), None)
     if exe is None:
-        raise RuntimeError(f"받은 파일 안에 {EXE_NAME}.exe가 없음")
+        raise RuntimeError(_f('받은 파일 안에 {0}.exe가 없음', EXE_NAME))
     src = exe.parent
     bat = tmp / "apply_update.bat"
     log = tmp / "update_log.txt"
@@ -106,33 +107,7 @@ def make_script(src, app_dir, pid, log):
     - 복사에 실패하면 창을 닫지 않고 안내를 보여 줌"""
     exe = Path(app_dir) / f"{EXE_NAME}.exe"
     return (
-        "@echo off\r\n"
-        "chcp 65001 >nul\r\n"
-        f"echo {APP_NAME} 업데이트 중... 이 창은 자동으로 닫혀요.\r\n"
-        "set n=0\r\n"
-        ":wait\r\n"
-        f'tasklist /FI "PID eq {pid}" /NH 2>nul | find " {pid} " >nul\r\n'
-        "if errorlevel 1 goto copy\r\n"
-        "set /a n+=1\r\n"
-        "if %n% GEQ 60 goto copy\r\n"
-        "ping -n 2 127.0.0.1 >nul\r\n"
-        "goto wait\r\n"
-        ":copy\r\n"
-        f'echo %date% %time% 복사 시작 >> "{log}"\r\n'
-        f'robocopy "{src}" "{app_dir}" /E /R:5 /W:1 /XF "{Path(src) / "config.json"}" /XD "{Path(src) / "data"}" '
-        f'/NP /NDL /NJH >> "{log}"\r\n'
-        "if errorlevel 8 goto fail\r\n"
-        f'echo %date% %time% 복사 끝 >> "{log}"\r\n'
-        f'start "" "{exe}"\r\n'
-        "exit\r\n"
-        ":fail\r\n"
-        f'echo %date% %time% 복사 실패 >> "{log}"\r\n'
-        "echo.\r\n"
-        "echo 업데이트 파일을 복사하지 못했어요. (프로그램이 아직 켜져 있거나 백신이 막았을 수 있어요)\r\n"
-        "echo 깃허브 Releases 페이지에서 새 zip을 받아 직접 덮어써 주세요. config.json과 data 폴더는 그대로 두세요.\r\n"
-        f'echo 기록: "{log}"\r\n'
-        "pause\r\n"
-        "exit\r\n")
+        _f('@echo off\r\nchcp 65001 >nul\r\necho {0} 업데이트 중... 이 창은 자동으로 닫혀요.\r\nset n=0\r\n:wait\r\ntasklist /FI "PID eq {1}" /NH 2>nul | find " {2} " >nul\r\nif errorlevel 1 goto copy\r\nset /a n+=1\r\nif %n% GEQ 60 goto copy\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n:copy\r\necho %date% %time% 복사 시작 >> "{3}"\r\nrobocopy "{4}" "{5}" /E /R:5 /W:1 /XF "{6}" /XD "{7}" /NP /NDL /NJH >> "{8}"\r\nif errorlevel 8 goto fail\r\necho %date% %time% 복사 끝 >> "{9}"\r\nstart "" "{10}"\r\nexit\r\n:fail\r\necho %date% %time% 복사 실패 >> "{11}"\r\necho.\r\necho 업데이트 파일을 복사하지 못했어요. (프로그램이 아직 켜져 있거나 백신이 막았을 수 있어요)\r\necho 깃허브 Releases 페이지에서 새 zip을 받아 직접 덮어써 주세요. config.json과 data 폴더는 그대로 두세요.\r\necho 기록: "{12}"\r\npause\r\nexit\r\n', APP_NAME, pid, pid, log, src, app_dir, Path(src) / "config.json", Path(src) / "data", log, log, exe, log, log))
 
 
 class UpdateDialog:
@@ -142,33 +117,33 @@ class UpdateDialog:
         self.info, self.on_quit = info, on_quit
         F = lambda s, w="normal": ("Malgun Gothic", s, w)
         w = self.win = tk.Toplevel(master)
-        w.title("업데이트")
+        w.title(_t('업데이트'))
         w.configure(bg="#151515")
         w.attributes("-topmost", True)
         w.resizable(False, False)
-        tk.Label(w, text="새 버전이 있어요", fg="#FF7500", bg="#151515", font=F(14, "bold")).pack(
+        tk.Label(w, text=_t('새 버전이 있어요'), fg="#FF7500", bg="#151515", font=F(14, "bold")).pack(
             anchor="w", padx=20, pady=(16, 0))
-        tk.Label(w, text=f"지금 {info['current']}  →  최신 {info['latest']}", fg="#F2F2F2", bg="#151515",
+        tk.Label(w, text=_f('지금 {0}  →  최신 {1}', info['current'], info['latest']), fg="#F2F2F2", bg="#151515",
                  font=F(11)).pack(anchor="w", padx=20, pady=(4, 6))
-        notes = info["notes"][:600] or "(변경 내용 없음)"
+        notes = info["notes"][:600] or _t('(변경 내용 없음)')
         t = tk.Text(w, width=60, height=8, bg="#1F1F1F", fg="#CFCFCF", relief="flat", font=F(9), wrap="word")
         t.insert("1.0", notes)
         t.configure(state="disabled")
         t.pack(padx=20)
-        self.status = tk.Label(w, text="config.json(키·설정)과 주행 기록은 그대로 남아요.", fg="#9A9A9A",
+        self.status = tk.Label(w, text=_t('config.json(키·설정)과 주행 기록은 그대로 남아요.'), fg="#9A9A9A",
                                bg="#151515", font=F(9))
         self.status.pack(anchor="w", padx=20, pady=(6, 0))
         b = tk.Frame(w, bg="#151515")
         b.pack(fill="x", padx=20, pady=14)
         can_auto = FROZEN and info.get("zip_url") and sys.platform == "win32"
-        self.go = tk.Button(b, text="지금 업데이트" if can_auto else "다운로드 페이지 열기",
+        self.go = tk.Button(b, text=_t('지금 업데이트') if can_auto else _t('다운로드 페이지 열기'),
                             command=self.update if can_auto else self.open_page,
                             bg="#FF7500", fg="black", relief="flat", font=F(10, "bold"), padx=14, pady=3)
         self.go.pack(side="right")
         if can_auto:
-            tk.Button(b, text="다운로드 페이지", command=self.open_page, bg="#333333", fg="#F2F2F2",
+            tk.Button(b, text=_t('다운로드 페이지'), command=self.open_page, bg="#333333", fg="#F2F2F2",
                       relief="flat", font=F(9), padx=10, pady=3).pack(side="right", padx=6)
-        tk.Button(b, text="나중에", command=w.destroy, bg="#333333", fg="#F2F2F2", relief="flat",
+        tk.Button(b, text=_t('나중에'), command=w.destroy, bg="#333333", fg="#F2F2F2", relief="flat",
                   font=F(9), padx=10, pady=3).pack(side="right")
 
     def open_page(self):
@@ -177,18 +152,18 @@ class UpdateDialog:
 
     def update(self):
         self.go.configure(state="disabled")
-        self.status.configure(text="받는 중... 0%", fg="#FF7500")
+        self.status.configure(text=_t('받는 중... 0%'), fg="#FF7500")
 
         def prog(p):
-            self.win.after(0, lambda: self.status.configure(text=f"받는 중... {int(p * 100)}%"))
+            self.win.after(0, lambda: self.status.configure(text=_f('받는 중... {0}%', int(p * 100))))
 
         def run():
             try:
                 download_and_install(self.info, prog)
-                self.win.after(0, lambda: self.status.configure(text="설치 준비 끝. 프로그램을 껐다가 새 버전으로 다시 켤게요."))
+                self.win.after(0, lambda: self.status.configure(text=_t('설치 준비 끝. 프로그램을 껐다가 새 버전으로 다시 켤게요.')))
                 self.win.after(1500, self.on_quit)
             except Exception as e:
-                msg = f"업데이트 실패: {str(e)[:80]} → '다운로드 페이지'에서 직접 받아주세요."
+                msg = _f("업데이트 실패: {0} → '다운로드 페이지'에서 직접 받아주세요.", str(e)[:80])
                 self.win.after(0, lambda: (self.status.configure(text=msg, fg="#FF4D4D"),
                                            self.go.configure(state="normal")))
         threading.Thread(target=run, daemon=True).start()

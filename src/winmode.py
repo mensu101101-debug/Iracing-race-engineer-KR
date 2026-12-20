@@ -7,12 +7,13 @@
 
 Windows 창 속성(확장 스타일)만 켜고 끄는 방식이라 창을 새로 만들지 않음:
   WS_EX_TRANSPARENT(클릭 통과) + WS_EX_LAYERED(투명도) + WS_EX_NOACTIVATE(포커스 안 뺏기)"""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import sys
 
 STATES = ("off", "on", "move")
 NEXT = {"off": "on", "on": "move", "move": "off"}
-LABEL = {"off": "꺼짐", "on": "켜짐", "move": "이동 모드"}
+LABEL = {"off": _t('꺼짐'), "on": _t('켜짐'), "move": _t('이동 모드')}
 
 GWL_EXSTYLE = -20
 WS_EX_TRANSPARENT = 0x00000020
@@ -178,7 +179,7 @@ class OverlayModes:
 def mode_hook(win, frame, grip, T, F, border=2, move_border=3, on_change=None):
     """이동 모드일 때: 위에 주황 안내줄 + 굵은 테두리 + 크기 손잡이. 켜짐일 때: 깔끔하게(손잡이 숨김)."""
     import tkinter as tk
-    lbl = tk.Label(win, text="이동 모드 · 끌어서 옮기기 · ◢ 크기", font=F(7, "bold"),
+    lbl = tk.Label(win, text=_t('이동 모드 · 끌어서 옮기기 · ◢ 크기'), font=F(7, "bold"),
                    bg=T.c("accent"), fg="#000000", padx=4, pady=0)
 
     def on_mode(st):

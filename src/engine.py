@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """엔진: iRacing 읽기 → 연료 계산 → 전략 → 음성 알림. 오버레이와 AI가 여기 상태를 읽음."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import json
 import threading
@@ -24,16 +25,16 @@ def incident_message(add, n, team_n=None, meta=None):
     meta = meta or {}
     limit = meta.get("incident_limit")
     count = team_n if (meta.get("team_racing") and team_n is not None) else n
-    who = "팀 " if (meta.get("team_racing") and team_n is not None) else ""
-    msg = f"인시던트 {add}개 늘었어, 지금 {who}{count}개."
+    who = _t('팀 ') if (meta.get("team_racing") and team_n is not None) else ""
+    msg = _f('인시던트 {0}개 늘었어, 지금 {1}{2}개.', add, who, count)
     left = (limit - count) if limit else None
     if left is not None and left <= 0:
-        return msg + " 한도 넘었어. 페널티 확인해."
+        return msg + _t(' 한도 넘었어. 페널티 확인해.')
     if left is not None and left <= 4:
-        return msg + f" 한도까지 {left}개 남았어. 무리하지 마."
+        return msg + _f(' 한도까지 {0}개 남았어. 무리하지 마.', left)
     if add >= 4:
-        return msg + " 숨 한번 쉬고 다음 코너부터 깔끔하게."
-    return msg + " 조심하자."
+        return msg + _t(' 숨 한번 쉬고 다음 코너부터 깔끔하게.')
+    return msg + _t(' 조심하자.')
 
 
 class Engine:
@@ -219,7 +220,7 @@ class Engine:
                 self._switch_since = None
                 if (self.fuel.averages()["valid_count"] >= 3      # 데이터가 적은 초반엔 조용히
                         and self.cfg.get("voice_auto_strategy_change", False)):
-                    self.voice.say(f"전략 변경: {best['name']}.")
+                    self.voice.say(_f('전략 변경: {0}.', best['name']))
                 self._called = {c for c in self._called if c[0] not in ("pit2", "pit0", "pitlast")}
         else:
             self._switch_since = None
@@ -247,30 +248,30 @@ class Engine:
         # 피트 알림 3단계
         if pit is not None and self.cfg.get("voice_auto_pit", False):
             if lap == pit - 2 and pct < 0.5:
-                self._once(("pit2", pit), f"두 랩 뒤에 박스. {pit}랩 끝에 들어와.")
+                self._once(("pit2", pit), _f('두 랩 뒤에 박스. {0}랩 끝에 들어와.', pit))
             if lap == pit and pct < 0.5:
-                self._once(("pit0", pit), f"이번 랩 박스, 박스. 연료 {plan['fuel_to_add']:.0f}리터 넣을 거야.", urgent=True)
+                self._once(("pit0", pit), _f('이번 랩 박스, 박스. 연료 {0:.0f}리터 넣을 거야.', plan['fuel_to_add']), urgent=True)
             if lap == pit and pct > 0.85:
-                self._once(("pitlast", pit), "박스 박스 박스. 피트 입구 확인.", urgent=True)
+                self._once(("pitlast", pit), _t('박스 박스 박스. 피트 입구 확인.'), urgent=True)
 
         # 연료 부족 경고 (피트 계획이 없는데 연료가 모자랄 때)
         laps_on_fuel = res.get("laps_on_fuel") or 99
         short = laps_on_fuel + 0.05 < res["remain_laps"]
         if (short and laps_on_fuel < 1.5 and (pit is None or pit > lap)
                 and self.cfg.get("voice_auto_low_fuel", False)):
-            self._once(("lowfuel", lap), "연료 위험해. 한 랩 반 남았어.", urgent=True)
+            self._once(("lowfuel", lap), _t('연료 위험해. 한 랩 반 남았어.'), urgent=True)
 
         # 랩 끝날 때: 세이브 목표 확인
         if (finished and finished["valid"] and plan["saving_per_lap"] > 0
                 and self.cfg.get("voice_auto_save_feedback", False)):
             used, target = finished["fuel_used"], plan["target_per_lap"]
             if used > target + 0.03:
-                self.voice.say(f"목표보다 {used - target:.2f}리터 더 썼어. 리프트 조금 더.")
+                self.voice.say(_f('목표보다 {0:.2f}리터 더 썼어. 리프트 조금 더.', used - target))
                 self._fuel_ok_counter = 0
             else:
                 self._fuel_ok_counter += 1
                 if self._fuel_ok_counter % 3 == 1:
-                    self.voice.say(f"연료 좋아. 지난 랩 {used:.2f}리터, 목표 {target:.2f}.")
+                    self.voice.say(_f('연료 좋아. 지난 랩 {0:.2f}리터, 목표 {1:.2f}.', used, target))
 
     def _hazard_callout(self, s, meta):
         """앞쪽 사고 (멈춘 차·트랙 밖 차·옐로 플래그)를 바로 알려 줌. 설정에서 끌 수 있음."""
@@ -295,7 +296,7 @@ class Engine:
         avg = self.fuel.lap_time_avg()
         d["pace_note"] = None
         if last and avg and last > 0 and last - avg > 1.0:
-            d["pace_note"] = f"지난 랩이 평균보다 {last - avg:.1f}초 느려."
+            d["pace_note"] = _f('지난 랩이 평균보다 {0:.1f}초 느려.', last - avg)
         return d
 
     INC_SETTLE_S = 2.5          # 인시던트가 연달아 붙는 경우(1x → 2x → 4x) 다 붙은 뒤 한 번만 말함
@@ -324,7 +325,7 @@ class Engine:
             d = damage_info(s)
             level = 2 if d["mandatory_repair"] else (1 if d["optional_repair"] else 0)
             if level > getattr(self, "_dmg_level", 0):        # 새로 생겼거나 더 심해졌을 때만
-                msg += " 필수 수리 떴어." if level == 2 else " 데미지 있어."
+                msg += _t(' 필수 수리 떴어.') if level == 2 else _t(' 데미지 있어.')
             self._dmg_level = level
         except Exception:
             pass
@@ -361,40 +362,40 @@ class Engine:
             key = fewer[0]["key"] if fewer else "none"
         if key is not None and key not in opts:
             if announce:
-                self.voice.say("그 전략은 지금 연료로는 불가능해.")
+                self.voice.say(_t('그 전략은 지금 연료로는 불가능해.'))
             return False
         self.selected = key
         self._called = {c for c in self._called if c[0] not in ("pit2", "pit0", "pitlast")}
         if not announce:
             return True
         if key is None:
-            self.voice.say("전략 자동 추천으로 돌아갈게.")
+            self.voice.say(_t('전략 자동 추천으로 돌아갈게.'))
         else:
             o = opts[key]
-            extra = f" 랩당 {o['saving_per_lap']:.2f}리터 아껴야 해." if o["saving_per_lap"] >= 0.005 else ""
-            self.voice.say(f"{o['name']}로 간다.{extra}")
+            extra = _f(' 랩당 {0:.2f}리터 아껴야 해.', o['saving_per_lap']) if o["saving_per_lap"] >= 0.005 else ""
+            self.voice.say(_f('{0}로 간다.{1}', o['name'], extra))
         return True
 
     def briefing(self):
         v = self.view()
         s, res, live = v["state"], v["result"], v["live"] or {}
         if not v["source"]:
-            self.voice.say("지금은 운전 중이 아니야." + (" 팀원 데이터도 아직 없어." if self.team_on() else ""))
+            self.voice.say(_t('지금은 운전 중이 아니야.') + (_t(' 팀원 데이터도 아직 없어.') if self.team_on() else ""))
             return
         parts = []
         if v["source"] == "team":
-            parts.append(f"{v['driver']} 주행 중, {s.get('lap')}랩.")
+            parts.append(_f('{0} 주행 중, {1}랩.', v['driver'], s.get('lap')))
         if s.get("fuel") is not None and res.get("laps_on_fuel"):
-            parts.append(f"연료 {s['fuel']:.1f}리터, {res['laps_on_fuel']:.1f}랩 분량.")
+            parts.append(_f('연료 {0:.1f}리터, {1:.1f}랩 분량.', s['fuel'], res['laps_on_fuel']))
         if res.get("ok"):
             p = res["plan"]
-            parts.append(f"전략 {p['name']}.")
+            parts.append(_f('전략 {0}.', p['name']))
             if p["next_pit_lap"]:
                 after = p["next_pit_lap"] - (s.get("lap") or 0)
-                when = "이번 랩 끝" if after <= 0 else f"{after}랩 뒤, {p['next_pit_lap']}랩 끝"
-                parts.append(f"다음 피트 {when}. 주유 {p['fuel_to_add']:.0f}리터.")
+                when = _t('이번 랩 끝') if after <= 0 else _f('{0}랩 뒤, {1}랩 끝', after, p['next_pit_lap'])
+                parts.append(_f('다음 피트 {0}. 주유 {1:.0f}리터.', when, p['fuel_to_add']))
             if p["saving_per_lap"] > 0:
-                parts.append(f"목표 랩당 {p['target_per_lap']:.2f}리터.")
+                parts.append(_f('목표 랩당 {0:.2f}리터.', p['target_per_lap']))
         a, b = live.get("ahead_in_class"), live.get("behind_in_class")
         if a is None and live.get("on_track_ahead"):
             a = live["on_track_ahead"][0]
@@ -403,13 +404,13 @@ class Engine:
         tr = (self.gap_trend() if v["source"] == "local" else v["gap_trend"]) or {}
         if a:
             ch = tr.get("ahead_change_s")
-            trend = "" if ch is None or abs(ch) < 0.1 else (" 줄어드는 중." if ch < 0 else " 벌어지는 중.")
-            parts.append(f"앞차 {a['gap_s']}초.{trend}")
+            trend = "" if ch is None or abs(ch) < 0.1 else (_t(' 줄어드는 중.') if ch < 0 else _t(' 벌어지는 중.'))
+            parts.append(_f('앞차 {0}초.{1}', a['gap_s'], trend))
         if b:
             ch = tr.get("behind_change_s")
-            trend = "" if ch is None or abs(ch) < 0.1 else (" 붙고 있어." if ch < 0 else " 멀어지는 중.")
-            parts.append(f"뒤차 {b['gap_s']}초.{trend}")
-        self.voice.say(" ".join(parts) or "아직 데이터가 부족해. 한두 랩만 더 돌자.")
+            trend = "" if ch is None or abs(ch) < 0.1 else (_t(' 붙고 있어.') if ch < 0 else _t(' 멀어지는 중.'))
+            parts.append(_f('뒤차 {0}초.{1}', b['gap_s'], trend))
+        self.voice.say(" ".join(parts) or _t('아직 데이터가 부족해. 한두 랩만 더 돌자.'))
 
     def gap_trend(self, seconds=30):
         """최근 seconds초 동안 앞차/뒤차 간격이 얼마나 변했는지 (+면 벌어짐, -면 좁혀짐). 상대가 바뀌면 계산 안 함."""
@@ -475,8 +476,8 @@ class Engine:
             return {"connected": False, "team": self.team_info()}
         team_src = v["source"] == "team"
         ctx = {
-            "data_source": ("팀원 " + v["driver"] + "의 차 데이터 (내가 아니라 팀원이 운전 중)") if team_src
-                           else ("내 차 (내가 운전 중)" if v["source"] == "local" else "운전 중 아님"),
+            "data_source": (_t('팀원 ') + v["driver"] + _t('의 차 데이터 (내가 아니라 팀원이 운전 중)')) if team_src
+                           else (_t('내 차 (내가 운전 중)') if v["source"] == "local" else _t('운전 중 아님')),
             "team": self.team_info(),
             "track": meta.get("track"), "car": meta.get("car"), "tank_l": meta.get("tank_l"),
             "session_type": s.get("session_type"), "driving": s.get("driving"),
@@ -541,7 +542,7 @@ class Engine:
             }
             ctx["braking_zone_count"] = len(self.fuel.zones())   # 자세한 건 plan_fuel_saving 도구로
             if team_src:
-                ctx["strategy_note"] = "set_strategy를 쓰면 운전 중인 팀원 PC로 지시가 전달됨"
+                ctx["strategy_note"] = _t('set_strategy를 쓰면 운전 중인 팀원 PC로 지시가 전달됨')
         else:
             ctx["strategy_unavailable_reason"] = res.get("reason")
         return ctx
@@ -628,14 +629,14 @@ class Engine:
         with self.lock:
             meta = self.meta
         if not meta:
-            self.voice.say("iRacing에 연결돼 있을 때 저장할 수 있어.")
+            self.voice.say(_t('iRacing에 연결돼 있을 때 저장할 수 있어.'))
             return False
         ok = self._save_pace(meta, self.lapstats.key, manual=True)
         n = len(self.lapstats.laps)
         if ok:
-            self.voice.say(f"결과 저장했어. 차 {n}대 랩타임 기록." if n else "결과 저장했어.")
+            self.voice.say(_f('결과 저장했어. 차 {0}대 랩타임 기록.', n) if n else _t('결과 저장했어.'))
         else:
-            self.voice.say("저장할 결과가 아직 없어.")
+            self.voice.say(_t('저장할 결과가 아직 없어.'))
         return ok
 
     # ------------------------------------------------------- 팀 모드
@@ -711,7 +712,7 @@ class Engine:
         if t == "data":
             if not me_driving:
                 self.team_view = {"payload": msg["payload"], "at": time.time(),
-                                  "name": msg.get("frm_name") or "팀원", "frm": msg.get("frm")}
+                                  "name": msg.get("frm_name") or _t('팀원'), "frm": msg.get("frm")}
         elif t == "lap":
             lap = msg.get("lap") or {}
             if self.fuel.track is None and lap.get("track"):
@@ -728,17 +729,17 @@ class Engine:
                     print(f"[팀] {msg.get('frm_name')} 지시로 전략 변경: {key or '자동'} (음성 알림 꺼짐)")
                     return
                 ok = self.set_strategy(key, announce=False)
-                who = msg.get("frm_name") or "팀원"
+                who = msg.get("frm_name") or _t('팀원')
                 if not ok:
-                    self.voice.say(f"{who} 지시가 왔는데, 그 전략은 지금 연료로는 불가능해.")
+                    self.voice.say(_f('{0} 지시가 왔는데, 그 전략은 지금 연료로는 불가능해.', who))
                     return
                 with self.lock:
                     res = self.result
-                name = "자동 추천" if key is None else (res.get("plan", {}).get("name") if res.get("ok") else key)
+                name = _t('자동 추천') if key is None else (res.get("plan", {}).get("name") if res.get("ok") else key)
                 extra = ""
                 if res.get("ok") and key is not None and res["plan"]["saving_per_lap"] > 0:
-                    extra = f" 랩당 {res['plan']['saving_per_lap']:.2f}리터 아껴."
-                self.voice.say(f"팀 지시, {who}. {name}로 간다.{extra}", True)
+                    extra = _f(' 랩당 {0:.2f}리터 아껴.', res['plan']['saving_per_lap'])
+                self.voice.say(_f('팀 지시, {0}. {1}로 간다.{2}', who, name, extra), True)
 
     def _team_strategy(self, key, v, announce):
         res = v["result"] or {}
@@ -752,12 +753,12 @@ class Engine:
             key = fewer[0]["key"] if fewer else "none"
         if key is not None and key not in opts:
             if announce:
-                self.voice.say("그 전략은 지금 연료로는 불가능해.")
+                self.voice.say(_t('그 전략은 지금 연료로는 불가능해.'))
             return False
         self.team.send({"t": "cmd", "strategy": key})
         if announce:
-            name = "자동 추천" if key is None else opts[key]["name"]
-            self.voice.say(f"{v['driver']}한테 {name} 지시 보냈어.")
+            name = _t('자동 추천') if key is None else opts[key]["name"]
+            self.voice.say(_f('{0}한테 {1} 지시 보냈어.', v['driver'], name))
         return True
 
     def _take_over_from_team(self):
@@ -783,9 +784,9 @@ class Engine:
             return
         key = None
         if lap == pit - 2 and pct < 0.5:
-            key, text = ("pit2", pit), f"팀 알림. {v['driver']} 두 랩 뒤 피트. 교대 준비해."
+            key, text = ("pit2", pit), _f('팀 알림. {0} 두 랩 뒤 피트. 교대 준비해.', v['driver'])
         elif lap == pit and pct < 0.5:
-            key, text = ("pit0", pit), f"팀 알림. {v['driver']} 이번 랩 피트 들어와."
+            key, text = ("pit0", pit), _f('팀 알림. {0} 이번 랩 피트 들어와.', v['driver'])
         if key and key not in self._team_called:
             self._team_called.add(key)
             self.voice.say(text)

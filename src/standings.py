@@ -3,6 +3,7 @@
 - 클래스별 순위표 + 클래스 헤더 (이름 · 대수 · SOF · 베스트 랩)
 - 차마다 기록: 랩타임(5랩 · 10랩 평균), 피트레인 · 피트박스 시간, 스틴트 랩
 - iRating 예상 변화: 지금 순위대로 끝나면 몇 점 오르내리는지 (커뮤니티에서 쓰는 iRacing 공식 근사)"""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import math
 
@@ -193,7 +194,7 @@ def build(s, meta, hist, oc, race=True):
                 "avg10": _avg(h.get("laps", [])[-10:]), "p2p": c.get("p2p"),
                 "class_color": _color(d.get("class_color")),
             })
-        classes.append({"id": cid, "name": (drivers.get(leader) or {}).get("class_short") or "클래스",
+        classes.append({"id": cid, "name": (drivers.get(leader) or {}).get("class_short") or _t('클래스'),
                         "color": _color((drivers.get(leader) or {}).get("class_color")), "count": len(idxs),
                         "sof": sof, "best": min(bests) if bests else None, "est": est or 9e9,
                         "mine": cid == my_cls, "all": rows})

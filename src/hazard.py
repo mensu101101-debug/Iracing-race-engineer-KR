@@ -11,6 +11,7 @@
 - 필수 수리 / 선택 수리 필요 신호와 남은 수리 시간(초)
 - 미트볼(수리 깃발), 엔진 경고(수온·유온·유압·연료 압력), 패스트 리페어 남은 개수
 - 사고 뒤 랩타임이 얼마나 느려졌는지"""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import time
 
@@ -86,9 +87,9 @@ class HazardWatch:
                     continue
                 off = c.get("surface") == SURF_OFF
                 if v < SLOW_MPS:
-                    kind = "멈춰 있어" if v < 3 else "아주 느려"
+                    kind = _t('멈춰 있어') if v < 3 else _t('아주 느려')
                 elif off and v < OFF_SLOW_MPS:
-                    kind = "트랙 밖에 있어"
+                    kind = _t('트랙 밖에 있어')
                 else:
                     self.bad_since.pop(i, None)
                     continue
@@ -104,12 +105,12 @@ class HazardWatch:
         if found:
             i, ahead_m, kind, c = found
             self.said[i] = now
-            out.append("앞에 사고.")                       # 아주 짧게 (거리는 말 안 함)
+            out.append(_t('앞에 사고.'))                       # 아주 짧게 (거리는 말 안 함)
             self.yellow_at = None
         elif pending is not None and now - pending >= 3.0:
             self.yellow_at = None
             if yellow:
-                out.append("옐로 플래그. 앞쪽 조심.")
+                out.append(_t('옐로 플래그. 앞쪽 조심.'))
         return out
 
 
@@ -117,8 +118,8 @@ def damage_info(s):
     """지금 데미지 상태 (iRacing이 주는 신호만)."""
     ew = s.get("engine_warnings") or 0
     flags = s.get("session_flags") or 0
-    warn = [name for bit, name in ((EW_WATER, "수온"), (EW_OIL_T, "오일 온도"), (EW_OIL_P, "오일 압력"),
-                                   (EW_FUEL_P, "연료 압력")) if ew & bit]
+    warn = [name for bit, name in ((EW_WATER, _t('수온')), (EW_OIL_T, _t('오일 온도')), (EW_OIL_P, _t('오일 압력')),
+                                   (EW_FUEL_P, _t('연료 압력'))) if ew & bit]
     rep = s.get("repair_left_s") or 0
     opt = s.get("opt_repair_left_s") or 0
     return {
@@ -136,18 +137,18 @@ def damage_info(s):
 def damage_say(d, pace=None):
     """'데미지 어때?' 대답: '필수 수리 35초, 선택 수리 80초야.' (엔진 경고는 말 안 함)"""
     if d.get("meatball_flag"):
-        return "미트볼 깃발이야, 수리하러 들어와야 해."
+        return _t('미트볼 깃발이야, 수리하러 들어와야 해.')
     parts = []
     if d.get("mandatory_repair"):
-        parts.append(f"필수 수리 {d['repair_left_s']}초" if d.get("repair_left_s") else "필수 수리 있음")
+        parts.append(_f('필수 수리 {0}초', d['repair_left_s']) if d.get("repair_left_s") else _t('필수 수리 있음'))
     if d.get("optional_repair"):
-        parts.append(f"선택 수리 {d['optional_repair_left_s']}초" if d.get("optional_repair_left_s") else "선택 수리 있음")
+        parts.append(_f('선택 수리 {0}초', d['optional_repair_left_s']) if d.get("optional_repair_left_s") else _t('선택 수리 있음'))
     if parts:
         txt = ", ".join(parts)
         from i18n import is_en
         if is_en():
             txt = txt[0].upper() + txt[1:] + "."
         else:
-            txt = txt[:-2] + "있어." if txt.endswith("있음") else txt + "야."
+            txt = txt[:-2] + _t('있어.') if txt.endswith(_t('있음')) else txt + _t('야.')
         return txt + (f" {pace}" if pace else "")
-    return "큰 데미지 없어." + (f" {pace}" if pace else "")
+    return _t('큰 데미지 없어.') + (f" {pace}" if pace else "")

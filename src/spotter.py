@@ -10,6 +10,7 @@ iRacing이 주는 것
   (양쪽에 차가 있을 때 누가 왼쪽인지 헷갈리지 않게, 먼저 옆에 온 차의 쪽을 유지)
 - 옆 신호가 없는 가까운 차: 같은 줄에서 앞/뒤에 있는 차로 봄
 거리 = 차 중심끼리 앞뒤 거리. 차 길이(약 4.6 m)보다 가까우면 '겹침'."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 CAR_LEN_M = 4.6
 SIDE_RANGE_M = 9.0          # 옆 차 후보로 볼 앞뒤 거리
@@ -119,7 +120,7 @@ def describe(side_cars):
     out = []
     for c in side_cars:
         if c["overlap"]:
-            out.append(f"{c['gap_m']:.1f}m 겹침")
+            out.append(_f('{0:.1f}m 겹침', c['gap_m']))
         else:
-            out.append(("앞 " if c["d_m"] > 0 else "뒤 ") + f"{c['gap_m']:.1f}m")
+            out.append((_t('앞 ') if c["d_m"] > 0 else _t('뒤 ')) + f"{c['gap_m']:.1f}m")
     return out

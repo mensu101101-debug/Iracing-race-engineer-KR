@@ -10,6 +10,7 @@
 
 '항상 보이기'(기본): 옆에 차가 없어도 흐리게 보임. 끄면 차가 가까이 올 때만 보임.
 iRacing은 옆 차 '있음'만 알려 주고 거리는 안 줘서, 차마다 트랙 위치로 앞뒤 거리를 계산해 합침."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import json
 import sys
@@ -271,7 +272,7 @@ class SpotterWindow(_Movable):
             cv.create_line(cx - lane - 6 * s, y, cx - lane + 6 * s, y, fill="#2c333c")
             cv.create_line(cx + lane - 6 * s, y, cx + lane + 6 * s, y, fill="#2c333c")
         if move:
-            cv.create_text(cx, 12 * s, text="스포터 · 이동 모드", fill=c("accent"), font=(FONT, max(6, int(7 * s)), "bold"))
+            cv.create_text(cx, 12 * s, text=_t('스포터 · 이동 모드'), fill=c("accent"), font=(FONT, max(6, int(7 * s)), "bold"))
 
         def car(x, d_m, color, num=None, dim=False):
             y = cy - max(-rng, min(rng, d_m)) * ppm
@@ -294,13 +295,13 @@ class SpotterWindow(_Movable):
             y = car(cx, o["d_m"], "#4a525d", num=o.get("num"), dim=True)
             if oc.get("show_distance", True) and _close(o):
                 label(cx, y + (-car_h / 2 - 9 * s if k == "ahead" else car_h / 2 + 9 * s),
-                      f"{'앞' if k == 'ahead' else '뒤'} {o['gap_m']:.1f}m", "#c9d1db", "center")
+                      _f('{0} {1:.1f}m', _t('앞 ').strip() if k == 'ahead' else _t('뒤 ').strip(), o['gap_m']), "#c9d1db", "center")
         car(cx, 0, c("accent"))
         beside = (sp or {}).get("beside") or []
         if (sp or {}).get("mode") in ("replay", "watch"):
-            cap = ("리플레이" if sp["mode"] == "replay" else "관전") + (f" · #{sp['base_num']}" if sp.get("base_num") else "")
+            cap = (_t('리플레이') if sp["mode"] == "replay" else _t('관전')) + (f" · #{sp['base_num']}" if sp.get("base_num") else "")
             if not sp.get("sided", True):
-                cap += " · 좌우 모름"
+                cap += _t(' · 좌우 모름')
             cv.create_text(cx, H - 11 * s, text=cap, fill="#8a94a3", font=(FONT, max(6, int(7 * s))))
         for o in beside:                       # 좌우를 모르는 옆 차: 가운데 한 대만, 양쪽으로 넓은 점선 테두리
             col = OVERLAP if o["overlap"] else NEAR
@@ -312,8 +313,8 @@ class SpotterWindow(_Movable):
                 cv.create_line(ex, 30 * s, ex, H - 30 * s, fill=_mix(col, bg, 0.5), width=max(2, int(4 * s)),
                                capstyle="round")
             if oc.get("show_distance", True):
-                txt = (f"옆 #{o['num']} · " if o.get("num") else "옆 · ") + (
-                    f"{o['gap_m']:.1f}m 겹침" if o["overlap"] else f"{'앞' if o['d_m'] > 0 else '뒤'} {o['gap_m']:.1f}m")
+                txt = (_f('옆 #{0} · ', o['num']) if o.get("num") else _t('옆 · ')) + (
+                    _f('{0:.1f}m 겹침', o['gap_m']) if o["overlap"] else _f('{0} {1:.1f}m', _t('앞 ').strip() if o['d_m'] > 0 else _t('뒤 ').strip(), o['gap_m']))
                 ty = y - car_h / 2 - 10 * s if o["d_m"] >= 0 else y + car_h / 2 + 10 * s   # 내 차와 안 겹치는 쪽
                 cv.create_text(cx, ty, text=txt, fill=col, font=(FONT, max(7, int(9 * s)), "bold"))
         car(cx, 0, c("accent"))                # 내 차는 점선 위에 다시 그림
@@ -328,7 +329,7 @@ class SpotterWindow(_Movable):
                 x = cx + sign * lane
                 y = car(x, o["d_m"], col, num=o.get("num"))
                 if oc.get("show_distance", True):
-                    txt = f"{o['gap_m']:.1f}m\n겹침" if o["overlap"] else f"{'앞' if o['d_m'] > 0 else '뒤'}\n{o['gap_m']:.1f}m"
+                    txt = _f('{0:.1f}m\n겹침', o['gap_m']) if o["overlap"] else _f('{0}\n{1:.1f}m', _t('앞 ').strip() if o['d_m'] > 0 else _t('뒤 ').strip(), o['gap_m'])
                     label(x + sign * (car_w / 2 + 22 * s), y, txt, col, "center")
 
     # ---- 바
@@ -367,9 +368,9 @@ class SpotterWindow(_Movable):
                 cv.create_line(x1 - 4 * s, yy, x2 + 4 * s, yy, fill="#FFFFFF", width=max(1, int(2 * s)))
             if cars and oc.get("show_distance", True):
                 o = min(cars, key=lambda o: abs(o["d_m"]))
-                txt = f"{o['gap_m']:.1f}m" + (" 겹침" if o["overlap"] else "")
+                txt = f"{o['gap_m']:.1f}m" + (_t(' 겹침') if o["overlap"] else "")
                 cv.create_text(W / 2, L + 12 * s, text=txt, fill=OVERLAP if o["overlap"] else NEAR,
                                font=(FONT, max(7, int(9 * s)), "bold"))
             elif move:
-                cv.create_text(W / 2, L + 12 * s, text="왼쪽" if side == "left" else "오른쪽", fill=self.T.c("accent"),
+                cv.create_text(W / 2, L + 12 * s, text=_t('왼쪽') if side == "left" else _t('오른쪽'), fill=self.T.c("accent"),
                                font=(FONT, max(6, int(8 * s)), "bold"))

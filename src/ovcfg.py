@@ -7,6 +7,7 @@
   일반   : 창마다 다름 (Relative 앞뒤 대수 · 줄 높이 등, 스포터 모양 등)
   내용   : 보일 칸/줄 · 순서 · 레이스/퀄리/연습별로 보일지
   헤더   : 제목 · 세션 정보"""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import copy
 
@@ -14,38 +15,38 @@ SESSIONS = ("race", "qual", "prac")
 
 # 내용 항목: id → 이름
 RELATIVE_ITEMS = [
-    ("pos", "순위"), ("class_bar", "클래스 색 막대"), ("num", "차 번호"), ("name", "드라이버 이름"),
-    ("lic", "라이선스 (SR 색)"), ("ir", "iRating"), ("gap", "간격 (초)"), ("last", "지난 랩타임"),
-    ("best", "가장 빠른 랩"), ("pit", "피트 표시"),
+    ("pos", _t('순위')), ("class_bar", _t('클래스 색 막대')), ("num", _t('차 번호')), ("name", _t('드라이버 이름')),
+    ("lic", _t('라이선스 (SR 색)')), ("ir", "iRating"), ("gap", _t('간격 (초)')), ("last", _t('지난 랩타임')),
+    ("best", _t('가장 빠른 랩')), ("pit", _t('피트 표시')),
 ]
 RELATIVE_ON = {"pos", "class_bar", "num", "name", "lic", "ir", "gap"}
 
 # 엔지니어(연료) 카드 블록. 큰 블록(연료 · 막대 · 전략 · 아낄 곳)은 한 줄 전체, 나머지는 작은 칸 2개씩 나란히
 FUEL_ITEMS = [
-    ("fuel", "큰 숫자: 남은 연료 · 남은 랩"), ("bar", "연료 막대 (체커까지 필요한 양 표시)"), ("strat", "전략 띠"),
-    ("avg", "칸: 소모 평균 · 5랩 · 퀄리"), ("target", "칸: 목표 / 지난 랩 소모"), ("pit", "칸: 다음 피트"),
-    ("stint", "칸: 스틴트"), ("inc", "칸: 인시던트"), ("add", "칸: 피트에서 넣을 연료"), ("race", "칸: 체커까지 남은 랩"),
-    ("save", "넓은 칸: 아낄 곳"),
+    ("fuel", _t('큰 숫자: 남은 연료 · 남은 랩')), ("bar", _t('연료 막대 (체커까지 필요한 양 표시)')), ("strat", _t('전략 띠')),
+    ("avg", _t('칸: 소모 평균 · 5랩 · 퀄리')), ("target", _t('칸: 목표 / 지난 랩 소모')), ("pit", _t('칸: 다음 피트')),
+    ("stint", _t('칸: 스틴트')), ("inc", _t('칸: 인시던트')), ("add", _t('칸: 피트에서 넣을 연료')), ("race", _t('칸: 체커까지 남은 랩')),
+    ("save", _t('넓은 칸: 아낄 곳')),
 ]
 FUEL_ON = {"fuel", "bar", "strat", "avg", "target", "pit", "stint", "inc", "save"}
 
 # 스탠딩 (iOverlay 스탠딩과 같은 구성)
 STANDINGS_ITEMS = [
-    ("pos", "순위"), ("class_bar", "클래스 색"), ("num", "차 번호"), ("flag", "국가"), ("name", "드라이버 이름"),
-    ("lic", "라이선스 (SR 색)"), ("ir", "iRating"), ("ir_delta", "iRating 예상 변화 (지금 순위로 끝나면)"),
-    ("car", "차 브랜드"), ("interval", "앞차와 간격"), ("last", "지난 랩타임"), ("best", "가장 빠른 랩"),
-    ("tire", "타이어 / 스틴트 랩"), ("team", "팀 이름"), ("gap", "선두와 차이"), ("lap_delta", "랩 차이"),
-    ("pit", "피트 상태"), ("pit_lane", "피트레인에 있던 시간"), ("rel", "나와의 Relative 시간"),
-    ("pit_box", "피트박스에 서 있던 시간"), ("gained", "순위 변화 (출발 대비)"), ("black", "블랙 플래그"),
-    ("avg5", "5랩 평균"), ("avg10", "10랩 평균"), ("p2p", "푸시 투 패스 남은 횟수"),
+    ("pos", _t('순위')), ("class_bar", _t('클래스 색')), ("num", _t('차 번호')), ("flag", _t('국가')), ("name", _t('드라이버 이름')),
+    ("lic", _t('라이선스 (SR 색)')), ("ir", "iRating"), ("ir_delta", _t('iRating 예상 변화 (지금 순위로 끝나면)')),
+    ("car", _t('차 브랜드')), ("interval", _t('앞차와 간격')), ("last", _t('지난 랩타임')), ("best", _t('가장 빠른 랩')),
+    ("tire", _t('타이어 / 스틴트 랩')), ("team", _t('팀 이름')), ("gap", _t('선두와 차이')), ("lap_delta", _t('랩 차이')),
+    ("pit", _t('피트 상태')), ("pit_lane", _t('피트레인에 있던 시간')), ("rel", _t('나와의 Relative 시간')),
+    ("pit_box", _t('피트박스에 서 있던 시간')), ("gained", _t('순위 변화 (출발 대비)')), ("black", _t('블랙 플래그')),
+    ("avg5", _t('5랩 평균')), ("avg10", _t('10랩 평균')), ("p2p", _t('푸시 투 패스 남은 횟수')),
 ]
 STANDINGS_ON = {"pos", "class_bar", "num", "flag", "name", "lic", "ir", "car", "interval", "last", "best", "tire"}
-CLASS_ITEMS = [("cls_name", "클래스 이름"), ("cls_count", "클래스 대수"), ("cls_sof", "클래스 SOF (평균 iRating)"),
-               ("cls_fill", "채움 선"), ("cls_best", "클래스 베스트 랩")]
+CLASS_ITEMS = [("cls_name", _t('클래스 이름')), ("cls_count", _t('클래스 대수')), ("cls_sof", _t('클래스 SOF (평균 iRating)')),
+               ("cls_fill", _t('채움 선')), ("cls_best", _t('클래스 베스트 랩'))]
 CLASS_ON = {"cls_name", "cls_count", "cls_sof", "cls_fill"}
-HEADER_ITEMS = [("title", "제목 (STANDINGS)"), ("s_name", "세션 이름"), ("s_type", "세션 종류 (레이스 · 퀄리 · 연습)"),
-                ("time_left", "남은 시간"), ("laps_left", "남은 랩"), ("my_ir", "내 iRating (+ 예상 변화)"),
-                ("inc", "내 인시던트")]
+HEADER_ITEMS = [("title", _t('제목 (STANDINGS)')), ("s_name", _t('세션 이름')), ("s_type", _t('세션 종류 (레이스 · 퀄리 · 연습)')),
+                ("time_left", _t('남은 시간')), ("laps_left", _t('남은 랩')), ("my_ir", _t('내 iRating (+ 예상 변화)')),
+                ("inc", _t('내 인시던트'))]
 HEADER_ON = {"title", "s_type", "time_left", "laps_left", "my_ir", "inc"}
 
 ITEMS = {"relative": RELATIVE_ITEMS, "fuel": FUEL_ITEMS, "standings": STANDINGS_ITEMS,
@@ -83,8 +84,8 @@ DEFAULTS = {
                 "bar_length": 260},
 }
 
-NAMES = {"fuel": "엔지니어 (연료)", "relative": "Relative", "standings": "스탠딩", "radio": "AI 무전",
-         "spotter": "스포터"}
+NAMES = {"fuel": _t('엔지니어 (연료)'), "relative": "Relative", "standings": _t('스탠딩'), "radio": _t('AI 무전'),
+         "spotter": _t('스포터')}
 ORDER = ["fuel", "relative", "standings", "radio", "spotter"]
 
 

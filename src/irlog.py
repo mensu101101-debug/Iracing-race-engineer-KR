@@ -6,6 +6,7 @@
 3) 결과 파일 넣기 (설정 창): iRacing 홈페이지 결과 내보내기(CSV · JSON) → 참가자 전원의 실제 변화
 4) 맞추기: 쌓인 데이터로 공식 숫자(K · 퍼지 · 기준)를 PC 안에서 조정 → config.json "ir_model"
 아무것도 서버로 보내지 않음."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import csv
 import io
@@ -243,7 +244,7 @@ def import_results(raw, filename=""):
     """결과 파일을 저장해 둔 레이스와 짝지어 실제 변화 채우기 → 요약 dict"""
     sub, res = parse_results(raw, filename)
     if not res:
-        return {"ok": False, "msg": "파일에서 참가자 iRating(이전/이후)을 못 찾았어요. iRacing 결과 화면에서 내보낸 CSV/JSON인지 확인해 주세요."}
+        return {"ok": False, "msg": _t('파일에서 참가자 iRating(이전/이후)을 못 찾았어요. iRacing 결과 화면에서 내보낸 CSV/JSON인지 확인해 주세요.')}
     by_cust = {r["cust_id"]: r for r in res if r.get("cust_id")}
     best, best_hit = None, 0
     for p in LOG_DIR.glob("*.json"):
@@ -259,7 +260,7 @@ def import_results(raw, filename=""):
     if not best or best_hit < 2:
         best = _race_from_file(sub, res)            # 기록이 없어도 결과 파일만으로 비교 가능 (순위 · 이전 iR · 랩 수가 다 있음)
         if not best:
-            return {"ok": False, "msg": "이 파일에 순위 · 이전 iRating이 없어서 비교할 수 없어요."}
+            return {"ok": False, "msg": _t('이 파일에 순위 · 이전 iRating이 없어서 비교할 수 없어요.')}
     p, d = best
     filled = 0
     if d.get("source") == "file":
@@ -374,7 +375,7 @@ def fit(cfg, save_cfg):
     races = _points()
     base, n = _error(races, DEFAULT_MODEL)
     if n < 8:
-        return {"ok": False, "msg": f"데이터가 아직 적어요 ({n}개). 결과 파일을 1~2개 더 넣어 주세요.", "points": n}
+        return {"ok": False, "msg": _f('데이터가 아직 적어요 ({0}개). 결과 파일을 1~2개 더 넣어 주세요.', n), "points": n}
     best = (base, dict(DEFAULT_MODEL))
     for k in range(150, 261, 10):
         for fd in (50, 75, 100, 150, 200, 400):
@@ -393,8 +394,8 @@ def fit(cfg, save_cfg):
         save_cfg({"ir_model": {}})
         cfg["ir_model"] = {}
         return {"ok": True, "changed": False, "mae": round(base, 1), "points": n,
-                "msg": f"기본 공식이 이미 잘 맞아요 (평균 {base:.1f}점 차이)."}
+                "msg": _f('기본 공식이 이미 잘 맞아요 (평균 {0:.1f}점 차이).', base)}
     save_cfg({"ir_model": best[1]})
     cfg["ir_model"] = best[1]
     return {"ok": True, "changed": True, "mae": round(best[0], 1), "mae_before": round(base, 1), "points": n,
-            "model": best[1], "msg": f"공식을 맞췄어요: 평균 차이 {base:.1f}점 → {best[0]:.1f}점"}
+            "model": best[1], "msg": _f('공식을 맞췄어요: 평균 차이 {0:.1f}점 → {1:.1f}점', base, best[0])}

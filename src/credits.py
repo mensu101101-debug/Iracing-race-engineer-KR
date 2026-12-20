@@ -3,7 +3,7 @@
 
 APP_NAME = "iRacing Race Engineer KR"
 EXE_NAME = "iRacing_Race_Engineer"          # 실행 파일 이름 (iRacing_Race_Engineer.exe)
-VERSION = "0.5.1"
+VERSION = "0.5.2"
 AUTHOR = "서민수 (TRL Racing / TorqueLINE Racing)"
 DISCORD = "@chiyokokutsuki"
 IRACING_NAME = "Minsoo Seo"

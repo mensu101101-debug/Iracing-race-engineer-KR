@@ -22,7 +22,7 @@ for _s in (sys.stdout, sys.stderr):
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 SRC = os.path.join(ROOT, "src")
 cfg = json.load(open(os.path.join(ROOT, "config.example.json"), encoding="utf-8"))
-cfg.update(setup_shown=True, check_updates=False, panel_on_start=False)
+cfg.update(setup_shown=True, check_updates=False, panel_on_start=False, language="ko")
 json.dump(cfg, open(os.path.join(SRC, "config.json"), "w", encoding="utf-8"), ensure_ascii=False)
 
 app = subprocess.Popen([sys.executable, "-u", "main.py", "--sim", "--no-voice", "--no-ai", "--speed", "20"], cwd=SRC,

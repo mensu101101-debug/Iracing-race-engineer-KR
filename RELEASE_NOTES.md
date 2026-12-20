@@ -1,3 +1,19 @@
+## iRacing Race Engineer KR v0.5.2 — 영어 버전 (English)
+
+제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo
+
+### 한국어 / English 고르기
+- 업데이트하거나 처음 켜면 **언어 고르기 창**이 떠요. 한국어를 고르면 지금과 똑같아요.
+- 나중에 바꾸려면 설정 창 → **팀 · 도구 → 언어 · Language**. 바꾸면 프로그램이 자동으로 다시 켜져요.
+- English를 고르면 설정 창 · 오버레이 · 자동 음성 · AI 대답 · 빠른 대답 · 음성 인식이 전부 영어로 바뀌어요.
+  - Edge 목소리는 영어 목소리(en-US-GuyNeural)가 기본이 되고, 설정 창 목록에도 영어 목소리가 나와요.
+  - 한국어 단어집(고쳐 듣기)은 영어 모드에서는 쓰지 않아요.
+- 설정 · API 키 · 기록은 그대로예요.
+
+버그 제보: Discord @chiyokokutsuki
+
+---
+
 ## iRacing Race Engineer KR v0.5.1 — 리플레이 · 관전 지원
 
 제작: 서민수 (TRL Racing) · Discord @chiyokokutsuki · iRacing Minsoo Seo

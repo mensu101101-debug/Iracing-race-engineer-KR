@@ -7,6 +7,7 @@
   typecast    타입캐스트 (한국어 특화, 무료 월 3만 크레딧)
 
 고른 엔진이 실패하면(한도 초과, 인터넷 오류 등) voice.py가 자동으로 Edge로 말함."""
+from i18n import _t, _f, is_en  # noqa: E402  (언어: 한국어/English)
 
 import base64
 import io
@@ -19,20 +20,20 @@ import wave
 import numpy as np
 
 ENGINES = [
-    ("edge", "Edge (기본 · 무료 · 빠름)"),
-    ("gemini", "Gemini (무료 · 자연스러움 · 조금 느림)"),
-    ("elevenlabs", "ElevenLabs (가장 자연스럽고 빠름 · 무료 월 1만 자)"),
-    ("typecast", "타입캐스트 (한국어 특화 · 무료 월 3만 크레딧)"),
+    ("edge", _t('Edge (기본 · 무료 · 빠름)')),
+    ("gemini", _t('Gemini (무료 · 자연스러움 · 조금 느림)')),
+    ("elevenlabs", _t('ElevenLabs (가장 자연스럽고 빠름 · 무료 월 1만 자)')),
+    ("typecast", _t('타입캐스트 (한국어 특화 · 무료 월 3만 크레딧)')),
 ]
 
 GEMINI_MODELS = ["gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"]
 GEMINI_VOICES = [
-    ("Charon", "Charon · 남성 · 차분하고 또렷함 (추천)"), ("Orus", "Orus · 남성 · 단단함"),
-    ("Fenrir", "Fenrir · 남성 · 힘 있음"), ("Puck", "Puck · 남성 · 밝음"), ("Algieba", "Algieba · 남성 · 부드러움"),
-    ("Kore", "Kore · 여성 · 단단함"), ("Aoede", "Aoede · 여성 · 산뜻함"), ("Leda", "Leda · 여성 · 젊음"),
-    ("Zephyr", "Zephyr · 여성 · 밝음"),
+    ("Charon", _t('Charon · 남성 · 차분하고 또렷함 (추천)')), ("Orus", _t('Orus · 남성 · 단단함')),
+    ("Fenrir", _t('Fenrir · 남성 · 힘 있음')), ("Puck", _t('Puck · 남성 · 밝음')), ("Algieba", _t('Algieba · 남성 · 부드러움')),
+    ("Kore", _t('Kore · 여성 · 단단함')), ("Aoede", _t('Aoede · 여성 · 산뜻함')), ("Leda", _t('Leda · 여성 · 젊음')),
+    ("Zephyr", _t('Zephyr · 여성 · 밝음')),
 ]
-GEMINI_STYLE = "실제 레이스 팀 무전처럼, 침착하고 또렷하게, 조금 빠른 속도로 말해:"
+GEMINI_STYLE = _t('실제 레이스 팀 무전처럼, 침착하고 또렷하게, 조금 빠른 속도로 말해:')
 
 ELEVEN_MODEL = "eleven_flash_v2_5"
 ELEVEN_DEFAULT_VOICE = "JBFqnCBsd6RMkjVDRZzb"
@@ -78,7 +79,7 @@ def _wav(data):
         sr, ch, width = w.getframerate(), w.getnchannels(), w.getsampwidth()
         raw = w.readframes(w.getnframes())
     if width != 2:
-        raise TTSError(f"지원 안 하는 WAV 형식 ({width * 8}bit)")
+        raise TTSError(_f('지원 안 하는 WAV 형식 ({0}bit)', width * 8))
     a = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
     if ch > 1:
         a = a.reshape(-1, ch).mean(axis=1)
@@ -90,9 +91,9 @@ class CloudTTS:
         self.cache = {}
         self._gemini_model_ok = None
 
-    KEYS = {"gemini": ("gemini_api_key", "Gemini 키가 없어요 (설정 → AI 키 탭의 Gemini 칸)"),
-            "elevenlabs": ("elevenlabs_api_key", "ElevenLabs 키가 없어요 (설정 → 소리 → 목소리 엔진)"),
-            "typecast": ("typecast_api_key", "타입캐스트 키가 없어요 (설정 → 소리 → 목소리 엔진)")}
+    KEYS = {"gemini": ("gemini_api_key", _t('Gemini 키가 없어요 (설정 → AI 키 탭의 Gemini 칸)')),
+            "elevenlabs": ("elevenlabs_api_key", _t('ElevenLabs 키가 없어요 (설정 → 소리 → 목소리 엔진)')),
+            "typecast": ("typecast_api_key", _t('타입캐스트 키가 없어요 (설정 → 소리 → 목소리 엔진)'))}
 
     @classmethod
     def missing_key(cls, c):
@@ -111,7 +112,7 @@ class CloudTTS:
             return self.cache[key]
         fn = {"gemini": self._gemini, "elevenlabs": self._eleven, "typecast": self._typecast}.get(engine)
         if fn is None:
-            raise TTSError(f"모르는 엔진: {engine}")
+            raise TTSError(_f('모르는 엔진: {0}', engine))
         audio = fn(text, c)
         if len(self.cache) < 200:
             self.cache[key] = audio
@@ -121,7 +122,7 @@ class CloudTTS:
     def _gemini(self, text, c):
         key = c.get("gemini_api_key")
         if not key:
-            raise TTSError("Gemini 키가 없음 (설정 → AI 키)")
+            raise TTSError(_t('Gemini 키가 없음 (설정 → AI 키)'))
         voice = c.get("gemini_voice") or "Charon"
         style = c.get("gemini_style") or GEMINI_STYLE
         models = [self._gemini_model_ok] if self._gemini_model_ok else list(GEMINI_MODELS)
@@ -149,16 +150,16 @@ class CloudTTS:
                         return _wav(audio)
                     m = re.search(r"rate=(\d+)", mime)
                     return _pcm16(audio, int(m.group(1)) if m else 24000)
-            raise TTSError("Gemini가 소리를 안 돌려줌")
-        raise last or TTSError("Gemini TTS 모델을 못 찾음")
+            raise TTSError(_t('Gemini가 소리를 안 돌려줌'))
+        raise last or TTSError(_t('Gemini TTS 모델을 못 찾음'))
 
     # ------------------------------------------------------------ ElevenLabs
     def _eleven(self, text, c):
         key = c.get("elevenlabs_api_key")
         if not key:
-            raise TTSError("ElevenLabs 키가 없음 (설정 → 소리)")
+            raise TTSError(_t('ElevenLabs 키가 없음 (설정 → 소리)'))
         voice = c.get("elevenlabs_voice_id") or ELEVEN_DEFAULT_VOICE
-        body = {"text": text, "model_id": c.get("elevenlabs_model", ELEVEN_MODEL), "language_code": "ko"}
+        body = {"text": text, "model_id": c.get("elevenlabs_model", ELEVEN_MODEL), "language_code": "en" if is_en() else "ko"}
         raw, ctype = _post(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128",
                            {"xi-api-key": key, "Accept": "audio/mpeg"}, body)
         from voice import decode_mp3
@@ -168,14 +169,14 @@ class CloudTTS:
     def _typecast(self, text, c):
         key = c.get("typecast_api_key")
         if not key:
-            raise TTSError("타입캐스트 키가 없음 (설정 → 소리)")
+            raise TTSError(_t('타입캐스트 키가 없음 (설정 → 소리)'))
         rate = c.get("edge_rate", "+10%")
         try:
             tempo = max(0.5, min(2.0, 1 + int(str(rate).replace("%", "").replace("+", "")) / 100))
         except ValueError:
             tempo = 1.1
         body = {"voice_id": c.get("typecast_voice_id") or TYPECAST_DEFAULT_VOICE, "text": text,
-                "model": c.get("typecast_model", TYPECAST_MODEL), "language": "kor",
+                "model": c.get("typecast_model", TYPECAST_MODEL), "language": "eng" if is_en() else "kor",
                 "prompt": {"emotion_type": "preset", "emotion_preset": "normal", "emotion_intensity": 1},
                 "output": {"audio_format": "wav", "audio_tempo": round(tempo, 2)}}
         raw, _ = _post("https://api.typecast.ai/v1/text-to-speech", {"X-API-KEY": key}, body)

@@ -26,7 +26,7 @@ SRC = os.path.join(ROOT, "src")
 cfg = json.load(open(os.path.join(ROOT, "config.example.json"), encoding="utf-8"))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from credits import VERSION as _VER
-cfg.update(setup_shown=True, check_updates=False, welcome_v05_done=True, seen_version=_VER)
+cfg.update(setup_shown=True, check_updates=False, welcome_v05_done=True, seen_version=_VER, language="ko")
 json.dump(cfg, open(os.path.join(SRC, "config.json"), "w", encoding="utf-8"), ensure_ascii=False)
 
 PROBLEMS = []
@@ -343,6 +343,18 @@ try:
                 req = r.request.post_data or ""
                 errors.append(f"서버 {r.status}: {r.url} 보낸 것 {req[:200]} → {body}")
         pg.on("response", on_resp)
+        # 언어 고르기 창 (language가 없을 때 = 처음 · 업데이트 후)
+        post("/api/settings", {"language": None})
+        pg.goto(BASE + "/panel?native=1")
+        pg.wait_for_timeout(2500)
+        lv = pg.is_visible("#langbox")
+        (ok if lv else bad)(f"언어 고르기 창 보임: {lv}")
+        if lv:
+            pg.click("#langKo")
+            pg.wait_for_timeout(1000)
+        disk = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8-sig"))
+        (ok if disk.get("language") == "ko" and not pg.is_visible("#langbox") else bad)(
+            f"'한국어' → 닫힘 · 저장 {disk.get('language')} · 프로그램 그대로 켜짐 {app.poll() is None}")
         # 업데이트 후 '새로 추가된 것' 알림
         post("/api/settings", {"seen_version": "0.4.12"})
         pg.goto(BASE + "/panel?native=1")
@@ -434,17 +446,77 @@ for i in range(12):
         break
 print("  마지막 상태:", {k: s.get(k) for k in ("connected", "track", "session")})
 
-print("== 14. 끝내기 버튼")
-post("/api/action", {"name": "quit"})
-for _ in range(15):
+print("== 14. 언어 English로 바꾸기 → 자동으로 다시 켜짐")
+post("/api/settings", {"language": "en"})
+post("/api/action", {"name": "restart"})
+for _ in range(20):
     time.sleep(1)
     if app.poll() is not None:
         break
-(ok if app.poll() is not None else bad)("끝내기 버튼으로 프로그램이 꺼짐")
-if app.poll() is None:
-    app.kill()
+(ok if app.poll() is not None else bad)("바꾸면 지금 프로그램이 꺼짐 (다시 켜려고)")
 time.sleep(1)
 log = "".join(LOG)
+new_up = False
+for _ in range(90):
+    try:
+        page = urllib.request.urlopen(BASE + "/panel", timeout=2).read().decode("utf-8")
+        new_up = True
+        break
+    except Exception:
+        time.sleep(1)
+(ok if new_up else bad)("새 프로그램이 다시 켜짐")
+if new_up:
+    token = re.search(r'const TOKEN="([^"]+)"', page).group(1)
+    st, sv = get("/api/settings")
+    en_page = '<html lang="en">' in page and "Do this before you drive" in page and "Show on monitor" in page
+    (ok if st == 200 and sv["meta"].get("lang") == "en" and en_page else bad)(
+        f"영어로 켜짐: lang={sv['meta'].get('lang') if st == 200 else st} · 설정 창 영어 {en_page}")
+    hang = re.findall(r"[가-힣]+", re.sub(r"/\*.*?\*/|//[^\n]*", "", page, flags=re.S))
+    print("  영어 화면에 남은 한글(언어 고르기 창 등):", sorted(set(hang))[:30])
+    vs = sv.get("values", {}).get("edge_voice") if st == 200 else None
+    (ok if str(vs).startswith("en-") else bad)(f"영어 Edge 목소리 {vs}")
+    sn = get("/api/state")
+    (ok if sn[0] == 200 else bad)(f"영어 모드 상태 읽기 {sn[0]}")
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p2:
+            br2 = p2.chromium.launch(channel="msedge", headless=True)
+            pg2 = br2.new_page()
+            errs2 = []
+            pg2.on("pageerror", lambda e: errs2.append(str(e)))
+            pg2.goto(BASE + "/panel?native=1")
+            pg2.wait_for_timeout(2500)
+            if pg2.is_visible("#newsOk"):
+                pg2.click("#newsOk")
+                pg2.wait_for_timeout(600)
+            navs2 = pg2.eval_on_selector_all(".nav button[data-p]", "els=>els.map(e=>e.dataset.p)")
+            for p_ in navs2:
+                pg2.click(f'.nav button[data-p="{p_}"]', timeout=8000)
+                pg2.wait_for_timeout(400)
+                if not pg2.inner_text("#page").strip():
+                    errs2.append(f"빈 화면 {p_}")
+            pg2.screenshot(path="full_en.png")
+            br2.close()
+        (ok if not errs2 else bad)(f"영어 설정 창 모든 메뉴 {len(navs2)}개 열어 봄 · 오류 {errs2[:3]}")
+    except Exception as e:
+        bad(f"영어 화면 테스트 실패: {e}")
+
+print("== 15. 끝내기 버튼")
+post("/api/action", {"name": "quit"})
+down = False
+for _ in range(15):
+    time.sleep(1)
+    try:
+        urllib.request.urlopen(BASE + "/api/ping", timeout=1)
+    except Exception:
+        down = True
+        break
+(ok if down else bad)("끝내기 버튼으로 프로그램이 꺼짐")
+if app.poll() is None:
+    app.kill()
+cfg_end = json.load(open(os.path.join(SRC, "config.json"), encoding="utf-8-sig"))
+cfg_end["language"] = "ko"
+json.dump(cfg_end, open(os.path.join(SRC, "config.json"), "w", encoding="utf-8"), ensure_ascii=False)
 tb = [m.start() for m in re.finditer("Traceback", log)]
 if tb:
     for p in tb[:5]:

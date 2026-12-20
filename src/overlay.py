@@ -3,6 +3,7 @@
 - 왼쪽 클릭으로 끌어서 옮기기 (위치 자동 저장)
 - 오른쪽 클릭: 전략 자동 추천 / 풀푸시 / 세이브 / 음소거 / 종료
 iRacing은 '테두리 없는 창 모드'로 실행해야 위에 보임."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import json
 import tkinter as tk
@@ -20,9 +21,9 @@ from paths import DATA_DIR
 POS_FILE = DATA_DIR / "overlay_pos.json"
 
 
-FUEL_ROWS = [("fuel", "연료", True), ("avg", "소모 평균·5랩·퀄", True), ("strat", "전략", True),
-             ("target", "목표 / 지난", True), ("pit", "피트", True), ("stint", "스틴트", True),
-             ("save", "아낄 곳", True), ("inc", "인시던트", True)]
+FUEL_ROWS = [("fuel", _t('연료'), True), ("avg", _t('소모 평균·5랩·퀄'), True), ("strat", _t('전략'), True),
+             ("target", _t('목표 / 지난'), True), ("pit", _t('피트'), True), ("stint", _t('스틴트'), True),
+             ("save", _t('아낄 곳'), True), ("inc", _t('인시던트'), True)]
 
 
 def f1(v, unit="", d=2):
@@ -89,27 +90,27 @@ class Overlay:
         T.reg(self.grip, bg="bg", fg="label")
 
         self.menu = tk.Menu(root, tearoff=0)
-        self.menu.add_command(label="전략: 자동 추천", command=lambda: engine.set_strategy(None))
-        self.menu.add_command(label="전략: 풀푸시", command=lambda: engine.set_strategy("push"))
-        self.menu.add_command(label="전략: 세이브 (피트 1회 줄이기)", command=lambda: engine.set_strategy("save"))
+        self.menu.add_command(label=_t('전략: 자동 추천'), command=lambda: engine.set_strategy(None))
+        self.menu.add_command(label=_t('전략: 풀푸시'), command=lambda: engine.set_strategy("push"))
+        self.menu.add_command(label=_t('전략: 세이브 (피트 1회 줄이기)'), command=lambda: engine.set_strategy("save"))
         self.menu.add_separator()
-        self.menu.add_command(label="팀 (방 만들기 · 참가)", command=lambda: self.on_team and self.on_team())
-        self.menu.add_command(label="설정 패널 열기", command=lambda: self.on_panel and self.on_panel())
-        self.menu.add_command(label="이동 모드 끝내기 (전체)", command=lambda: self.modes.move_all())
-        self.menu.add_command(label="음성 끄기/켜기", command=voice.toggle_mute)
-        self.menu.add_command(label="레이스 결과 저장 (평균 랩타임 포함)",
+        self.menu.add_command(label=_t('팀 (방 만들기 · 참가)'), command=lambda: self.on_team and self.on_team())
+        self.menu.add_command(label=_t('설정 패널 열기'), command=lambda: self.on_panel and self.on_panel())
+        self.menu.add_command(label=_t('이동 모드 끝내기 (전체)'), command=lambda: self.modes.move_all())
+        self.menu.add_command(label=_t('음성 끄기/켜기'), command=voice.toggle_mute)
+        self.menu.add_command(label=_t('레이스 결과 저장 (평균 랩타임 포함)'),
                               command=lambda: __import__("threading").Thread(target=engine.save_results,
                                                                               daemon=True).start())
-        self.menu.add_command(label="셋업 가림막 켜기/끄기 (OBS)",
+        self.menu.add_command(label=_t('셋업 가림막 켜기/끄기 (OBS)'),
                               command=lambda: self.on_toggle_cover and self.on_toggle_cover())
         self.menu.add_separator()
-        self.menu.add_command(label="설정 (AI 키 · 단축키 · 소리 · 마이크)",
+        self.menu.add_command(label=_t('설정 (AI 키 · 단축키 · 소리 · 마이크)'),
                               command=lambda: self.on_settings and self.on_settings())
-        self.menu.add_command(label="화면 새로고침", command=lambda: self.on_refresh and self.on_refresh())
-        self.menu.add_command(label="진단 기록 열기 (느리거나 화면이 이상할 때)",
+        self.menu.add_command(label=_t('화면 새로고침'), command=lambda: self.on_refresh and self.on_refresh())
+        self.menu.add_command(label=_t('진단 기록 열기 (느리거나 화면이 이상할 때)'),
                               command=lambda: self.on_diag and self.on_diag())
-        self.menu.add_command(label="업데이트 확인", command=lambda: self.on_check_update and self.on_check_update())
-        self.menu.add_command(label="종료", command=self.quit)
+        self.menu.add_command(label=_t('업데이트 확인'), command=lambda: self.on_check_update and self.on_check_update())
+        self.menu.add_command(label=_t('종료'), command=self.quit)
         self.on_settings = None
         self.on_panel = None
         self.on_toggle_cover = None
@@ -132,21 +133,21 @@ class Overlay:
         from winmode import OverlayModes, mode_hook
         self.modes = m = OverlayModes(cfg, save_cfg=update_config)
         self.frame = frame
-        m.register("fuel", "엔지니어 (연료)", root, mode_hook(root, frame, self.grip, T, F, border=0, move_border=0,
+        m.register("fuel", _t('엔지니어 (연료)'), root, mode_hook(root, frame, self.grip, T, F, border=0, move_border=0,
                                                          on_change=self._fuel_mode),
-                   desc="연료 · 전략 · 피트 · 인시던트")
+                   desc=_t('연료 · 전략 · 피트 · 인시던트'))
         rel = self.relative
         m.register("relative", "Relative", rel.win, mode_hook(rel.win, rel.frame, rel.grip, rel.T, rel.F),
-                   default="on" if cfg.get("relative_enabled", True) else "off", desc="앞뒤 3대 간격 · iRating · 라이선스")
+                   default="on" if cfg.get("relative_enabled", True) else "off", desc=_t('앞뒤 3대 간격 · iRating · 라이선스'))
         stw = self.standings
-        m.register("standings", "스탠딩", stw.win, mode_hook(stw.win, stw.frame, stw.grip, stw.T, stw.F,
+        m.register("standings", _t('스탠딩'), stw.win, mode_hook(stw.win, stw.frame, stw.grip, stw.T, stw.F,
                                                               on_change=stw.on_mode),
-                   default="off", desc="클래스별 순위표 · iRating 예상 변화")
+                   default="off", desc=_t('클래스별 순위표 · iRating 예상 변화'))
         rad = self.radio
-        m.register("radio", "AI 무전", rad.win, mode_hook(rad.win, rad.frame, rad.grip, rad.T, rad.F),
-                   default="on" if cfg.get("radio_enabled", True) else "off", desc="엔지니어가 한 말 자막")
+        m.register("radio", _t('AI 무전'), rad.win, mode_hook(rad.win, rad.frame, rad.grip, rad.T, rad.F),
+                   default="on" if cfg.get("radio_enabled", True) else "off", desc=_t('엔지니어가 한 말 자막'))
         sp = self.spotter
-        m.register("spotter", "스포터", sp.windows, sp.on_mode, desc="옆 차 · 앞뒤 차 거리 (레이더 / 바)")
+        m.register("spotter", _t('스포터'), sp.windows, sp.on_mode, desc=_t('옆 차 · 앞뒤 차 거리 (레이더 / 바)'))
         sp.on_style_change = lambda: m.items.get("spotter") and m.set("spotter", m.state("spotter"), save=False)
         self.apply_overlay_cfg()
         root.after(250, self.refresh)
@@ -220,28 +221,28 @@ class Overlay:
         v = e.view()
         s, res, a, connected = v["state"], v["result"] or {}, v["averages"] or {}, v["connected"]
         meta = v.get("meta") or {}
-        d = {"title": "엔지니어", "cells": {}}
-        muted = " · 음소거" if self.voice.muted else ""
+        d = {"title": _t('엔지니어'), "cells": {}}
+        muted = _t(' · 음소거') if self.voice.muted else ""
         team = ""
         if e.team_on():
             n = len(e.team.snapshot()["members"])
-            team = f" · 팀 {n}명"
+            team = _f(' · 팀 {0}명', n)
         cells = d["cells"]
-        for k, lab in (("avg", "평균 · 5랩 · 퀄리"), ("target", "목표 / 지난 랩"), ("pit", "다음 피트"),
-                       ("stint", "스틴트"), ("save", "아낄 곳"), ("inc", "인시던트"), ("race", "체커까지"),
-                       ("add", "피트에서 넣을 양")):
+        for k, lab in (("avg", _t('평균 · 5랩 · 퀄리')), ("target", _t('목표 / 지난 랩')), ("pit", _t('다음 피트')),
+                       ("stint", _t('스틴트')), ("save", _t('아낄 곳')), ("inc", _t('인시던트')), ("race", _t('체커까지')),
+                       ("add", _t('피트에서 넣을 양'))):
             cells[k] = (lab, "—", None)
         if not connected and v["source"] != "team":
-            d.update(session="iRacing 대기 중" + team + muted, session_color=T.c("label"))
+            d.update(session=_t('iRacing 대기 중') + team + muted, session_color=T.c("label"))
             return d
         if not v["source"]:
-            d.update(session="운전 대기" + team + muted, session_color=T.c("label"))
+            d.update(session=_t('운전 대기') + team + muted, session_color=T.c("label"))
             return d
         if v["source"] == "team":
-            d.update(session=f"팀: {v['driver']} · {s.get('lap')}랩{muted}", session_color=T.c("team"))
+            d.update(session=_f('팀: {0} · {1}랩{2}', v['driver'], s.get('lap'), muted), session_color=T.c("team"))
         else:
             kind = str(s.get("session_type", "") or "").upper()
-            d.update(session=f"{kind} · {s.get('lap')}랩{team}{muted}", session_color=T.c("good"))
+            d.update(session=_f('{0} · {1}랩{2}{3}', kind, s.get('lap'), team, muted), session_color=T.c("good"))
 
         laps_left = res.get("laps_on_fuel")
         fuel = s.get("fuel")
@@ -251,15 +252,15 @@ class Overlay:
         if fuel is not None and tank:
             d["fuel_frac"] = fuel / tank
         live_src = bool(a.get("avg_live"))
-        cells["avg"] = ("평균 · 5랩 · 퀄리" + (" (추정)" if live_src else ""),
+        cells["avg"] = (_t('평균 · 5랩 · 퀄리') + (_t(' (추정)') if live_src else ""),
                         f"{f1(a.get('avg'))}  {f1(a.get('last5'))}  {f1(a.get('quali'))}", None)
         cells["inc"] = self._incidents(s, meta)
 
         if not res.get("ok"):
-            d.update(strat_txt=res.get("reason", "계산 중"), strat_hot=False, strat_mode="")
+            d.update(strat_txt=res.get("reason", _t('계산 중')), strat_hot=False, strat_mode="")
             return d
         p = res["plan"]
-        d.update(strat_txt=p["name"], strat_mode="수동" if v["selected"] else "자동",
+        d.update(strat_txt=p["name"], strat_mode=_t('수동') if v["selected"] else _t('자동'),
                  strat_hot=p["saving_per_lap"] > 0)
         avg = a.get("avg")
         remain = res.get("remain_laps")
@@ -272,27 +273,27 @@ class Overlay:
         color = None
         if last_used is not None:
             color = T.c("good") if last_used <= p["target_per_lap"] + 0.03 else T.c("bad")
-        cells["target"] = ("목표 / 지난 랩", f"{f1(p['target_per_lap'])} / {f1(last_used)}", color)
+        cells["target"] = (_t('목표 / 지난 랩'), f"{f1(p['target_per_lap'])} / {f1(last_used)}", color)
         if p["next_pit_lap"]:
             after = p["next_pit_lap"] - (s.get("lap") or 0)
-            cells["pit"] = ("다음 피트", "이번 랩" if after <= 0 else f"{p['next_pit_lap']}랩 · {after}랩 뒤",
+            cells["pit"] = (_t('다음 피트'), _t('이번 랩') if after <= 0 else _f('{0}랩 · {1}랩 뒤', p['next_pit_lap'], after),
                             T.c("accent") if after <= 1 else None)
-            cells["add"] = ("피트에서 넣을 양", f"{p['fuel_to_add']:.0f} L", None)
+            cells["add"] = (_t('피트에서 넣을 양'), f"{p['fuel_to_add']:.0f} L", None)
         else:
-            cells["pit"] = ("다음 피트", "없음 (끝까지)", T.c("good"))
-            cells["add"] = ("피트에서 넣을 양", "—", None)
-        cells["stint"] = ("스틴트 (랩)", " / ".join(str(x) for x in p["stints"]), None)
+            cells["pit"] = (_t('다음 피트'), _t('없음 (끝까지)'), T.c("good"))
+            cells["add"] = (_t('피트에서 넣을 양'), "—", None)
+        cells["stint"] = (_t('스틴트 (랩)'), " / ".join(str(x) for x in p["stints"]), None)
         if res.get("final_lap"):
             left = max(0, res["final_lap"] - (s.get("lap") or 0))
-            cells["race"] = ("체커까지", f"{left}랩 (체커 {res['final_lap']}랩)", None)
+            cells["race"] = (_t('체커까지'), _f('{0}랩 (체커 {1}랩)', left, res['final_lap']), None)
         w = res.get("where_to_save")
         if p["saving_per_lap"] <= 0:
-            cells["save"] = ("아낄 곳", "안 아껴도 돼요", None)
+            cells["save"] = (_t('아낄 곳'), _t('안 아껴도 돼요'), None)
         elif w:
             txt = " · ".join(f"{z['name']} {z['meters']}m" for z in w["zones"][:3])
-            cells["save"] = ("아낄 곳", txt + ("" if w["enough"] else " …"), T.c("accent"))
+            cells["save"] = (_t('아낄 곳'), txt + ("" if w["enough"] else " …"), T.c("accent"))
         else:
-            cells["save"] = ("아낄 곳", "데이터 모으는 중", None)
+            cells["save"] = (_t('아낄 곳'), _t('데이터 모으는 중'), None)
         return d
 
     def _incidents(self, s, meta):
@@ -300,15 +301,15 @@ class Overlay:
         team = s.get("team_incidents") if meta.get("team_racing") else None
         limit = meta.get("incident_limit")
         if n is None:
-            return ("인시던트", "—", None)
+            return (_t('인시던트'), "—", None)
         count = team if team is not None else n
-        txt = f"{n}x" + (f" · 팀 {team}x" if team is not None else "") + (f" / {limit}" if limit else "")
+        txt = f"{n}x" + (_f(' · 팀 {0}x', team) if team is not None else "") + (f" / {limit}" if limit else "")
         color = None
         if limit and limit - count <= 4:
             color = self.T.c("bad")
         elif limit and limit - count <= 8:
             color = self.T.c("accent")
-        return ("인시던트", txt, color)
+        return (_t('인시던트'), txt, color)
 
     def refresh_windows(self):
         """화면 새로고침: 연료 창 · Relative · 무전 창을 다시 그림 (위치·크기는 그대로)."""

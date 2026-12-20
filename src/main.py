@@ -5,6 +5,7 @@
     python main.py --sim      ← iRacing 없이 가짜 레이스로 테스트 (10배속)
     python main.py --sim --type   ← 질문을 글자로 입력해서 AI 테스트 (마이크 없이)
 """
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import argparse
 import json
@@ -145,7 +146,7 @@ def migrate_hotkeys(cfg):
 def build_actions(engine, ai, voice):
     """단축키·휠 버튼이 부를 동작들."""
     return {
-        "ask": ai.on_ask_button if ai else (lambda: voice.say("AI가 꺼져 있어.")),
+        "ask": ai.on_ask_button if ai else (lambda: voice.say(_t('AI가 꺼져 있어.'))),
         "briefing": engine.briefing,
         "strategy_push": lambda: engine.set_strategy("push"),
         "strategy_save": lambda: engine.set_strategy("save"),
@@ -195,19 +196,19 @@ def main():
         except Exception:
             pass
     p = argparse.ArgumentParser(description="iRacing Race Engineer KR")
-    p.add_argument("--sim", action="store_true", help="iRacing 없이 가짜 레이스")
-    p.add_argument("--speed", type=float, default=10.0, help="시뮬레이션 배속")
+    p.add_argument("--sim", action="store_true", help=_t('iRacing 없이 가짜 레이스'))
+    p.add_argument("--speed", type=float, default=10.0, help=_t('시뮬레이션 배속'))
     p.add_argument("--no-voice", action="store_true")
     p.add_argument("--no-ai", action="store_true")
-    p.add_argument("--type", action="store_true", help="콘솔에 질문을 글자로 입력")
-    p.add_argument("--voice-preview", action="store_true", help="한국어 목소리 미리 듣기")
-    p.add_argument("--setup", action="store_true", help="AI 키 설정 창 열기")
+    p.add_argument("--type", action="store_true", help=_t('콘솔에 질문을 글자로 입력'))
+    p.add_argument("--voice-preview", action="store_true", help=_t('한국어 목소리 미리 듣기'))
+    p.add_argument("--setup", action="store_true", help=_t('AI 키 설정 창 열기'))
     # 팀 모드 테스트용 (한 PC에서 두 개 띄울 때)
-    p.add_argument("--spectate", action="store_true", help="(--sim) 운전 안 하는 팀원 흉내")
-    p.add_argument("--team-port", type=int, help="팀 포트 (기본 8791)")
-    p.add_argument("--team-name", help="팀에서 보일 이름")
-    p.add_argument("--team-host", metavar="방이름", help="켜자마자 팀 방 만들기")
-    p.add_argument("--team-join", metavar="주소:포트", help="켜자마자 팀 방 참가")
+    p.add_argument("--spectate", action="store_true", help=_t('(--sim) 운전 안 하는 팀원 흉내'))
+    p.add_argument("--team-port", type=int, help=_t('팀 포트 (기본 8791)'))
+    p.add_argument("--team-name", help=_t('팀에서 보일 이름'))
+    p.add_argument("--team-host", metavar=_t('방이름'), help=_t('켜자마자 팀 방 만들기'))
+    p.add_argument("--team-join", metavar=_t('주소:포트'), help=_t('켜자마자 팀 방 참가'))
     args = p.parse_args()
     from credits import BANNER, VERSION
     print(BANNER)
@@ -260,7 +261,7 @@ def main():
         reader = SimReader(speed=args.speed)
         reader.spectate = args.spectate
         print(f"[시뮬레이션] 가짜 레이스 {args.speed:g}배속 (숫자는 테스트용)"
-              + (" · 관전 (운전 안 함)" if args.spectate else ""))
+              + (_t(' · 관전 (운전 안 함)') if args.spectate else ""))
     else:
         from telemetry import IRacingReader
         reader = IRacingReader()
@@ -280,7 +281,7 @@ def main():
             try:
                 name = getpass.getuser()
             except Exception:
-                name = "드라이버"
+                name = _t('드라이버')
         node = TeamNode(cfg, name=name, on_message=engine.on_team_message,
                         on_event=lambda t: (print(f"[팀] {t}"), on_event and on_event(t)))
         return node
@@ -404,10 +405,10 @@ def main():
                     if info:
                         show(info)
                     else:
-                        voice.say("최신 버전이야.")
+                        voice.say(_t('최신 버전이야.'))
                 except Exception as e:
                     print(f"[업데이트] 확인 실패: {e}")
-                    voice.say("업데이트 확인에 실패했어. 인터넷을 확인해줘.")
+                    voice.say(_t('업데이트 확인에 실패했어. 인터넷을 확인해줘.'))
             threading.Thread(target=run, daemon=True).start()
         else:
             updater.check_async(show)
@@ -440,6 +441,23 @@ def main():
         except Exception:
             pass
         os._exit(0)
+    def restart_all():
+        """언어를 바꾼 뒤: 2초 뒤에 같은 프로그램을 새로 켜고 지금 것은 끝냄."""
+        import subprocess
+        frozen = getattr(sys, "frozen", False)
+        me = [sys.executable] + ([] if frozen else [os.path.abspath(__file__)]) + \
+            [a for a in sys.argv[1:] if not a.startswith("--panel-window")]
+        try:
+            if sys.platform == "win32":
+                line = subprocess.list2cmdline(me)
+                subprocess.Popen(f'cmd /c ping -n 3 127.0.0.1 >nul & start "" {line}',
+                                 creationflags=0x08000000, close_fds=True)
+            else:
+                subprocess.Popen(["sh", "-c", "sleep 2; exec \"$0\" \"$@\""] + me, close_fds=True)
+        except Exception as e:
+            print(f"[language] restart failed: {e}")
+        quit_all()
+    panel_actions["restart"] = lambda: ov.root.after(300, restart_all)
     panel = panel_mod.Panel(cfg, ov, engine, voice, panel_actions, VERSION, update_config, _DD,
                             hooks={"apply_settings": apply_settings, "get_wheel": get_wheel,
                                    "session_classes": session_classes, "quit": quit_all})

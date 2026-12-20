@@ -9,6 +9,7 @@
 
 이미지는 비율을 유지한 채(찌그러지지 않게) 정해진 칸 안에 맞춰지고,
 위치(x, y), 크기, 뒤쪽 배경(화면 전체 가리기)을 설정 창에서 조절."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import json
 import mimetypes
@@ -49,40 +50,7 @@ def image_path(cfg):
     return resource("assets/default_cover.jpg")
 
 
-PAGE = """<!DOCTYPE html>
-<html lang="ko"><head><meta charset="utf-8"><title>Setup Cover</title>
-<style>
-  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
-  #wrap { position: fixed; inset: 0; opacity: 0; transition: opacity 150ms ease; }
-  #bg { position: absolute; inset: 0; }
-  #box { position: absolute; transform: translate(-50%, -50%); display: flex;
-         align-items: center; justify-content: center; }
-  #img { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
-</style></head>
-<body>
-<div id="wrap"><div id="bg"></div><div id="box"><img id="img" alt=""></div></div>
-<script>
-  // 0.15초마다 프로그램에 "지금 가려야 해?"를 물어봄
-  const wrap = document.getElementById('wrap'), bg = document.getElementById('bg'),
-        box = document.getElementById('box'), img = document.getElementById('img');
-  let imgVer = null;
-  async function tick() {
-    try {
-      const s = await (await fetch('/state', {cache: 'no-store'})).json();
-      wrap.style.transition = 'opacity ' + s.fade_ms + 'ms ease';
-      wrap.style.opacity = s.show ? 1 : 0;
-      bg.style.display = s.bg ? 'block' : 'none';
-      bg.style.background = s.bg_color;
-      bg.style.opacity = s.bg_opacity / 100;
-      box.style.left = s.x + '%'; box.style.top = s.y + '%';
-      box.style.width = s.size + 'vw'; box.style.height = s.size + 'vh';
-      if (s.img_ver !== imgVer) { imgVer = s.img_ver; img.src = '/image?v=' + encodeURIComponent(imgVer); }
-    } catch (e) { /* 프로그램이 꺼져 있으면 그냥 숨김 */ wrap.style.opacity = 0; }
-    setTimeout(tick, 150);
-  }
-  tick();
-</script></body></html>
-"""
+PAGE = _t('<!DOCTYPE html>\n<html lang="ko"><head><meta charset="utf-8"><title>Setup Cover</title>\n<style>\n  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }\n  #wrap { position: fixed; inset: 0; opacity: 0; transition: opacity 150ms ease; }\n  #bg { position: absolute; inset: 0; }\n  #box { position: absolute; transform: translate(-50%, -50%); display: flex;\n         align-items: center; justify-content: center; }\n  #img { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }\n</style></head>\n<body>\n<div id="wrap"><div id="bg"></div><div id="box"><img id="img" alt=""></div></div>\n<script>\n  // 0.15초마다 프로그램에 "지금 가려야 해?"를 물어봄\n  const wrap = document.getElementById(\'wrap\'), bg = document.getElementById(\'bg\'),\n        box = document.getElementById(\'box\'), img = document.getElementById(\'img\');\n  let imgVer = null;\n  async function tick() {\n    try {\n      const s = await (await fetch(\'/state\', {cache: \'no-store\'})).json();\n      wrap.style.transition = \'opacity \' + s.fade_ms + \'ms ease\';\n      wrap.style.opacity = s.show ? 1 : 0;\n      bg.style.display = s.bg ? \'block\' : \'none\';\n      bg.style.background = s.bg_color;\n      bg.style.opacity = s.bg_opacity / 100;\n      box.style.left = s.x + \'%\'; box.style.top = s.y + \'%\';\n      box.style.width = s.size + \'vw\'; box.style.height = s.size + \'vh\';\n      if (s.img_ver !== imgVer) { imgVer = s.img_ver; img.src = \'/image?v=\' + encodeURIComponent(imgVer); }\n    } catch (e) { /* 프로그램이 꺼져 있으면 그냥 숨김 */ wrap.style.opacity = 0; }\n    setTimeout(tick, 150);\n  }\n  tick();\n</script></body></html>\n')
 
 
 class CoverServer:

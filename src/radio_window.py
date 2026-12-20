@@ -3,6 +3,7 @@
 - 왼쪽 클릭으로 끌어서 옮기기, 오른쪽 아래 ◢ 로 크기 조절 (옆 = 길이, 위아래 = 글자 크기)
 - 말한 지 오래되면 글자가 흐려짐
 - 오른쪽 클릭: 연료 창과 같은 메뉴"""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import json
 import time
@@ -39,7 +40,7 @@ class RadioWindow:
         self.frame = frame = F.pad(T.reg(tk.Frame(win, highlightthickness=2), bg="bg", highlightbackground="accent"),
                                    padx=8, pady=3)
         frame.pack(fill="both", expand=True)
-        self.title_lbl = T.reg(tk.Label(frame, text="무전", font=F(9, "bold"), padx=0, pady=0), fg="accent", bg="bg")
+        self.title_lbl = T.reg(tk.Label(frame, text=_t('무전'), font=F(9, "bold"), padx=0, pady=0), fg="accent", bg="bg")
         self.title_lbl.grid(row=0, column=0, sticky="nw", padx=(0, 8))
         self.text = T.reg(tk.Label(frame, text="", font=F(11, "bold"), anchor="w", justify="left", padx=0, pady=0),
                           fg="text", bg="bg")
@@ -67,13 +68,13 @@ class RadioWindow:
     def show(self, text, initial=False):
         if initial or not text:
             key = str((self.cfg.get("hotkeys") or {}).get("ask") or "").upper()
-            self.text.configure(text=f"엔지니어 대기 중 ({key}로 질문)" if key else "엔지니어 대기 중",
+            self.text.configure(text=_f('엔지니어 대기 중 ({0}로 질문)', key) if key else _t('엔지니어 대기 중'),
                                 fg=self.T.c("label"))
             self._apply_width()
             return
         self.said_at = time.time()
         self.text.configure(text=text, fg=self.T.c("text"))
-        self.time_lbl.configure(text="방금")
+        self.time_lbl.configure(text=_t('방금'))
         self._apply_width()                       # 길이에 맞춰 높이 다시
 
     def _tick(self):
@@ -89,7 +90,7 @@ class RadioWindow:
         fade = oc.get("fade_s", FADE_AFTER_S)
         if self.said_at:
             age = time.time() - self.said_at
-            self.time_lbl.configure(text="방금" if age < 5 else (f"{int(age)}초 전" if age < 60 else f"{int(age // 60)}분 전"))
+            self.time_lbl.configure(text=_t('방금') if age < 5 else (_f('{0}초 전', int(age)) if age < 60 else _f('{0}분 전', int(age // 60))))
             if age > fade:
                 self.text.configure(fg=self.T.c("label"))
         self.win.after(1000, self._tick)

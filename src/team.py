@@ -9,6 +9,7 @@
   - 방장이 나가거나 PC가 꺼지면 → 들어온 순서대로 다음 팀원이 자동으로 방장을 이어받음
 
 통신: TCP(데이터, 기본 8791) + UDP 방송(방 찾기, 기본 8792). 메시지는 한 줄에 JSON 하나."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import hashlib
 import json
@@ -49,9 +50,9 @@ def local_ipv4s():
 
 def vpn_name(ip):
     if ip.startswith("25."):
-        return "하마치"
+        return _t('하마치')
     if ip.startswith("26."):
-        return "라드민 VPN"
+        return _t('라드민 VPN')
     a = ip.split(".")
     if len(a) == 4 and a[0] == "100" and 64 <= int(a[1]) <= 127:
         return "Tailscale"
@@ -138,7 +139,7 @@ class TeamNode:
     def __init__(self, cfg, name=None, on_message=None, on_event=None):
         self.cfg = cfg
         self.id = uuid.uuid4().hex[:12]
-        self.name = name or cfg.get("team_name") or "드라이버"
+        self.name = name or cfg.get("team_name") or _t('드라이버')
         self.port = int(cfg.get("team_port", 8791))
         self.disc_port = int(cfg.get("team_discovery_port", 8792))
         self.on_message = on_message or (lambda msg: None)   # data / lap / cmd 받으면 호출
@@ -158,7 +159,7 @@ class TeamNode:
         self._stop = threading.Event()
         self._started = False
         self._migrating = False
-        self.status = "꺼짐"
+        self.status = _t('꺼짐')
 
     # ============================================================ 공통
     def start(self):
@@ -173,7 +174,7 @@ class TeamNode:
             srv.settimeout(1.0)
             self._server = srv
         except OSError as e:
-            self.status = f"포트 {self.port}을 열 수 없음: {e}"
+            self.status = _f('포트 {0}을 열 수 없음: {1}', self.port, e)
             self.on_event(self.status)
             return False
         self._started = True
@@ -273,8 +274,8 @@ class TeamNode:
             self.host_id = self.id
             self._order = 1
             self.members = [{"id": self.id, "name": self.name, "ip": "", "port": self.port, "order": 0}]
-            self.status = f"방장 · {room}"
-        self.on_event(f"'{room}' 방을 만들었어.")
+            self.status = _f('방장 · {0}', room)
+        self.on_event(_f("'{0}' 방을 만들었어.", room))
         return True
 
     def _accept_loop(self):
@@ -309,7 +310,7 @@ class TeamNode:
             else:
                 gone, is_host = [], False
         if gone and is_host:
-            self.on_event(f"{gone[0]['name']} 님이 나갔어.")
+            self.on_event(_f('{0} 님이 나갔어.', gone[0]['name']))
             self._broadcast_members()
 
     def _accept_hello(self, peer, msg):
@@ -351,7 +352,7 @@ class TeamNode:
         peer.send({"t": "welcome", "room": room, "host_id": self.id, "host_name": self.name,
                    "members": self.members, "pw": self.pw})
         if not msg.get("migrate_from"):
-            self.on_event(f"{peer.name} 님이 들어왔어.")
+            self.on_event(_f('{0} 님이 들어왔어.', peer.name))
         self._broadcast_members()
         # 마지막으로 받은 운전자 데이터를 바로 보내 줌 (방장이 모아 둔 것)
         last = getattr(self, "_last_data", None)
@@ -397,15 +398,15 @@ class TeamNode:
         with self.lock:
             if not migrate_from:
                 self.role = "joining"
-                self.status = f"{ip} 연결 중..."
+                self.status = _f('{0} 연결 중...', ip)
         try:
             sock = socket.create_connection((ip, int(port)), timeout=3)
         except OSError as e:
             with self.lock:
                 if not migrate_from:
-                    self.role, self.status = "off", f"연결 실패: {ip}:{port} ({e.__class__.__name__})"
+                    self.role, self.status = "off", _f('연결 실패: {0}:{1} ({2})', ip, port, e.__class__.__name__)
             if not quiet:
-                self.on_event(f"연결 실패. 방장 주소와 VPN 연결을 확인해 줘. ({ip}:{port})")
+                self.on_event(_f('연결 실패. 방장 주소와 VPN 연결을 확인해 줘. ({0}:{1})', ip, port))
             return False
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         sock.settimeout(1.0)
@@ -426,8 +427,8 @@ class TeamNode:
         if not first or first.get("t") != "welcome":
             peer.close()
             reason = (first or {}).get("reason")
-            text = {"pw": "비밀번호가 달라.", "room": "방 이름이 달라.",
-                    "not_host": "그 PC는 지금 방장이 아니야."}.get(reason, "방장이 응답하지 않아.")
+            text = {"pw": _t('비밀번호가 달라.'), "room": _t('방 이름이 달라.'),
+                    "not_host": _t('그 PC는 지금 방장이 아니야.')}.get(reason, _t('방장이 응답하지 않아.'))
             with self.lock:
                 if not migrate_from:
                     self.role, self.status = "off", text
@@ -441,9 +442,9 @@ class TeamNode:
             self.host_name = first.get("host_name")
             self._set_members(first["members"], first["host_id"])
             self._fill_host_ip(ip)
-            self.status = f"팀원 · {self.room} (방장 {self.host_name})"
+            self.status = _f('팀원 · {0} (방장 {1})', self.room, self.host_name)
         if not quiet:
-            self.on_event(f"'{self.room}' 방에 들어왔어. 방장은 {self.host_name}.")
+            self.on_event(_f("'{0}' 방에 들어왔어. 방장은 {1}.", self.room, self.host_name))
         threading.Thread(target=self._member_loop, args=(peer, it), daemon=True).start()
         return True
 
@@ -489,7 +490,7 @@ class TeamNode:
                 for p in peers:
                     p.send({"t": "goto", "ip": ip, "port": port})
                     p.close()
-                self.on_event("같은 방이 둘이라 하나로 합쳤어.")
+                self.on_event(_t('같은 방이 둘이라 하나로 합쳤어.'))
         finally:
             with self.lock:
                 self._migrating = False
@@ -502,11 +503,11 @@ class TeamNode:
                 return
             self._migrating = True
             old_host = self.host_id
-            old_name = next((m["name"] for m in self.members if m["id"] == old_host), "방장")
+            old_name = next((m["name"] for m in self.members if m["id"] == old_host), _t('방장'))
             candidates = [m for m in self.members if m["id"] != old_host]
             room, pw = self.room, self.pw
-            self.status = "방장 연결 끊김 · 다음 방장 찾는 중..."
-        self.on_event(f"방장({old_name}) 연결이 끊겼어. 다음 방장으로 넘기는 중.")
+            self.status = _t('방장 연결 끊김 · 다음 방장 찾는 중...')
+        self.on_event(_f('방장({0}) 연결이 끊겼어. 다음 방장으로 넘기는 중.', old_name))
         try:
             for c in candidates:
                 if c["id"] == self.id:
@@ -524,7 +525,7 @@ class TeamNode:
                     r = self.join(c["ip"], c["port"], room=room, pw_hashed=pw, order=self._my_order(),
                                   migrate_from=old_host, quiet=True)
                     if r is True:
-                        self.on_event(f"새 방장은 {c['name']}.")
+                        self.on_event(_f('새 방장은 {0}.', c['name']))
                         return
                     if isinstance(r, list):        # 이미 다른 사람이 방장이 됐다고 알려 줌
                         if self.join(r[0], r[1], room=room, pw_hashed=pw, order=self._my_order(),
@@ -555,8 +556,8 @@ class TeamNode:
             if m["id"] == self.id:
                 m["ip"] = ""
         self._order = max([m["order"] for m in self.members] + [0]) + 1
-        self.status = f"방장 · {self.room} (이어받음)"
-        threading.Thread(target=self.on_event, args=("내가 방장을 이어받았어.",), daemon=True).start()
+        self.status = _f('방장 · {0} (이어받음)', self.room)
+        threading.Thread(target=self.on_event, args=(_t('내가 방장을 이어받았어.'),), daemon=True).start()
         # 다시 안 들어온 사람은 잠시 뒤 목록에서 정리
         threading.Thread(target=self._prune_later, daemon=True).start()
 
@@ -595,14 +596,14 @@ class TeamNode:
             up, peers = self.upstream, list(self.peers.values())
             self.role, self.room, self.pw, self.host_id = "off", None, None, None
             self.upstream, self.peers, self.members = None, {}, []
-            self.status = "꺼짐"
+            self.status = _t('꺼짐')
         if up:
             up.send({"t": "bye"})
             up.close()
         for p in peers:          # 방장이 나가면 팀원들이 알아서 다음 방장을 정함
             p.close()
         if role != "off" and not quiet:
-            self.on_event("팀 방에서 나왔어.")
+            self.on_event(_t('팀 방에서 나왔어.'))
 
     def _watchdog(self):
         """핑 보내기 + 응답 없는 연결 정리."""

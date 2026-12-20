@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """한국어 음성 미리 듣기: 사용할 수 있는 목소리를 하나씩 들려줌."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 import asyncio
 import json
 from pathlib import Path
@@ -8,7 +9,7 @@ import edge_tts
 
 from voice import EdgeTTS, play, radio_filter
 
-SAMPLE = "이번 랩 박스, 박스. 연료 사십오 리터 넣을 거야. 앞차랑 일 점 이 초."
+SAMPLE = _t('이번 랩 박스, 박스. 연료 사십오 리터 넣을 거야. 앞차랑 일 점 이 초.')
 
 
 async def ko_voices():
@@ -32,10 +33,10 @@ def main():
             play(radio_filter(audio, sr), sr)
         except Exception as e:
             print(f"   재생 실패: {e}")
-        input("   다음 목소리 → 엔터")
+        input(_t('   다음 목소리 → 엔터'))
     print("\n마음에 드는 이름(예: ko-KR-InJoonNeural)을 config.json의 \"edge_voice\"에 적으세요.")
     print("무전 효과를 쓰려면 \"radio_effect\": true")
-    input("엔터를 누르면 닫힘")
+    input(_t('엔터를 누르면 닫힘'))
 
 
 if __name__ == "__main__":

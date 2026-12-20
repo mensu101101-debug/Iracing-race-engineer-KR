@@ -3,10 +3,11 @@
 Edge 앱 창은 X 버튼을 가로챌 수 없어서, 닫을 때 직접 '종료할까요? 예/아니요'를 물으려고 따로 만든 창.
 본 프로그램이 이 창을 별도 실행으로 띄우고, 이 창이 끝나면 본 프로그램도 끝남.
 쓸 수 없으면(WebView2 런타임 없음 등) 코드 3으로 끝남 → 본 프로그램이 Edge 앱 창으로 대신 엶."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 import os
 import sys
 
-TITLE = "Race Engineer KR · 설정"
+TITLE = _t('Race Engineer KR · 설정')
 FALLBACK = 3
 
 
@@ -23,7 +24,7 @@ def _ask_quit():
         u = ctypes.windll.user32
         h = u.FindWindowW(None, TITLE)
         MB_YESNO, MB_ICONQUESTION, MB_DEFBUTTON2, MB_SETFOREGROUND = 0x4, 0x20, 0x100, 0x10000
-        r = u.MessageBoxW(h, "종료할까요?\n\n오버레이와 엔지니어도 같이 꺼져요.", "Race Engineer KR",
+        r = u.MessageBoxW(h, _t('종료할까요?\n\n오버레이와 엔지니어도 같이 꺼져요.'), "Race Engineer KR",
                           MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND)
         return r == 6
     except Exception:

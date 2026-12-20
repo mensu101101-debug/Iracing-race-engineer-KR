@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """iRacing에서 값 읽기 (진짜 iRacing / 시뮬레이션 두 가지)."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import random
 import re
@@ -349,18 +350,18 @@ class SimReader:
         self.field = [{"idx": i, "pct": random.random(), "lap": random.choice([0, 1]),
                        "speed": random.uniform(0.985, 1.02) * classes[cls_of(i)][2], "pit_until": None}
                       for i in range(1, 16)]
-        self.drivers = {0: {"name": "나 (SIM)", "car_number": "7", "class_id": 1, "irating": 2350,
+        self.drivers = {0: {"name": _t('나 (SIM)'), "car_number": "7", "class_id": 1, "irating": 2350,
                             "lic": "A 3.12", "class_color": "0xffda59", "class_short": "GT3",
                             "class_est_lap": self.LAP_S, "hidden": False, "team": "TRL Racing",
                             "car_short": "296 GT3", "flag": "KR"}}
         for f in self.field:
             cn = cls_of(f["idx"])
             cid, ccol, _sp = classes[cn]
-            self.drivers[f["idx"]] = {"name": f"SIM 드라이버 {f['idx']}", "car_number": str(f["idx"] * 7 % 90),
+            self.drivers[f["idx"]] = {"name": _f('SIM 드라이버 {0}', f['idx']), "car_number": str(f["idx"] * 7 % 90),
                                       "class_id": cid, "class_short": cn, "irating": random.randint(1100, 4300),
                                       "lic": random.choice(["A", "B", "C"]) + f" {random.uniform(1, 4.99):.2f}",
                                       "class_color": ccol, "class_est_lap": self.LAP_S / classes[cn][2],
-                                      "hidden": False, "team": f"SIM 팀 {f['idx']}",
+                                      "hidden": False, "team": _f('SIM 팀 {0}', f['idx']),
                                       "car_short": {"GT3": "296 GT3", "GTP": "963 GTP", "GT4": "M4 GT4"}[cn],
                                       "flag": random.choice(["KR", "JP", "US", "DE", "GB", "BR"])}
 

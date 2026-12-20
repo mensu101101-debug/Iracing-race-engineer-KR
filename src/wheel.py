@@ -10,6 +10,7 @@ iRacing 창이 앞에 있어도(백그라운드에서도) 읽힌다.
   - 장치는 고유 번호(GUID)로 기억 → USB 꽂는 순서가 바뀌어도 그대로
 
 iRacing에서 이미 쓰는 버튼을 지정하면 두 동작이 같이 일어나니까, 안 쓰는 버튼을 고를 것."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import os
 import threading
@@ -19,17 +20,17 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 os.environ.setdefault("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1")   # iRacing이 앞에 있어도 읽기
 
 HAT_DIRS = {(0, 1): "up", (0, -1): "down", (-1, 0): "left", (1, 0): "right"}
-HAT_KO = {"up": "위", "down": "아래", "left": "왼쪽", "right": "오른쪽"}
+HAT_KO = {"up": _t('위'), "down": _t('아래'), "left": _t('왼쪽'), "right": _t('오른쪽')}
 
 
 def describe(binding):
     """설정 창에 보일 글자. 예: 'MOZA R9 Base · 버튼 13'"""
     if not binding:
-        return "없음"
-    name = binding.get("name") or "컨트롤러"
+        return _t('없음')
+    name = binding.get("name") or _t('컨트롤러')
     if binding.get("kind") == "hat":
-        return f"{name} · 방향키 {HAT_KO.get(binding.get('dir'), binding.get('dir'))}"
-    return f"{name} · 버튼 {int(binding.get('index', 0)) + 1}"
+        return _f('{0} · 방향키 {1}', name, HAT_KO.get(binding.get('dir'), binding.get('dir')))
+    return _f('{0} · 버튼 {1}', name, int(binding.get('index', 0)) + 1)
 
 
 def same(a, b):
@@ -81,7 +82,7 @@ class WheelInput:
             pygame.display.init()         # 창은 안 만듦. 컨트롤러 이벤트를 받으려면 필요
             pygame.joystick.init()
         except Exception as e:
-            self.error = f"컨트롤러 읽기 부품을 못 불러옴: {e}"
+            self.error = _f('컨트롤러 읽기 부품을 못 불러옴: {0}', e)
             print(f"[휠] {self.error}")
             self._ready.set()
             return
@@ -104,7 +105,7 @@ class WheelInput:
                              "buttons": j.get_numbuttons(), "hats": j.get_numhats()})
             self.devices = devs
             if devs:
-                print("[휠] 컨트롤러: " + ", ".join(f"{d['name']} (버튼 {d['buttons']}개)" for d in devs))
+                print("[휠] 컨트롤러: " + ", ".join(_f('{0} (버튼 {1}개)', d['name'], d['buttons']) for d in devs))
 
         rescan()
         try:

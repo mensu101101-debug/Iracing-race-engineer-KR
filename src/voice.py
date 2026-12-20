@@ -3,6 +3,7 @@
 - 기본: edge-tts (Microsoft 신경망 음성, 사람에 가까움, 인터넷 필요, 무료)
 - 인터넷이 안 되거나 실패하면 자동으로 Windows 내장 음성으로 바꿔서 말함
 - radio_effect: 무전기 느낌 효과 (선택)"""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import asyncio
 import queue
@@ -14,16 +15,16 @@ import numpy as np
 
 
 # ---------------------------------------------------------------- 숫자 읽기
-_DIG = "영일이삼사오육칠팔구"
+_DIG = _t('영일이삼사오육칠팔구')
 
 
 def sino(n):
     """정수를 한자어 수로: 49 → 사십구, 105 → 백오, 2350 → 이천삼백오십."""
     n = int(n)
     if n == 0:
-        return "영"
+        return _t('영')
     out = ""
-    for value, unit in ((10000, "만"), (1000, "천"), (100, "백"), (10, "십")):
+    for value, unit in ((10000, _t('만')), (1000, _t('천')), (100, _t('백')), (10, _t('십'))):
         q, n = divmod(n, value)
         if q:
             out += ("" if q == 1 else sino(q)) + unit
@@ -36,17 +37,25 @@ def fix_numbers(text):
     """TTS가 '49번'을 '마흔아홉번'으로 읽는 문제 → 번호·순위·랩은 '사십구번'처럼 한자어로 바꿔서 보냄.
     #49 / 49번 → 사십구번, P4 / 4위 → 사위, 22랩 → 이십이 랩."""
     import re
-    t = re.sub(r"#\s*(\d+)(\s*번)?", lambda m: f"{sino(m.group(1))}번", text)
-    t = re.sub(r"(?<![\d.])(\d+)\s*번", lambda m: f"{sino(m.group(1))}번", t)
-    t = re.sub(r"(?<![A-Za-z])P(\d+)\b", lambda m: f"{sino(m.group(1))}위", t)
-    t = re.sub(r"(?<![\d.])(\d+)\s*위", lambda m: f"{sino(m.group(1))}위", t)
-    native = {1: "한", 2: "두", 3: "세", 4: "네"}          # 한 랩, 두 랩은 그대로가 자연스러움
-    t = re.sub(r"(?<![\d.])(\d+)\s*랩",
-               lambda m: f"{native.get(int(m.group(1))) or sino(m.group(1))} 랩", t)
+    t = re.sub(_t('#\\s*(\\d+)(\\s*번)?'), lambda m: _f('{0}번', sino(m.group(1))), text)
+    t = re.sub(_t('(?<![\\d.])(\\d+)\\s*번'), lambda m: _f('{0}번', sino(m.group(1))), t)
+    t = re.sub(r"(?<![A-Za-z])P(\d+)\b", lambda m: _f('{0}위', sino(m.group(1))), t)
+    t = re.sub(_t('(?<![\\d.])(\\d+)\\s*위'), lambda m: _f('{0}위', sino(m.group(1))), t)
+    native = {1: _t('한'), 2: _t('두'), 3: _t('세'), 4: _t('네')}          # 한 랩, 두 랩은 그대로가 자연스러움
+    t = re.sub(_t('(?<![\\d.])(\\d+)\\s*랩'),
+               lambda m: _f('{0} 랩', native.get(int(m.group(1))) or sino(m.group(1))), t)
     return t
 
 
 # ---------------------------------------------------------------- 쉼 줄이기
+def voice_for_lang(v):
+    """언어에 맞는 Edge 목소리 (영어인데 한국어 목소리면 영어 기본 목소리로)"""
+    from i18n import is_en
+    if is_en():
+        return v if v and not str(v).startswith("ko-") else "en-US-GuyNeural"
+    return v if v and str(v).startswith("ko-") else "ko-KR-InJoonNeural"
+
+
 def compact_text(text):
     """문장 사이 마침표(. ! ?)를 쉼표로 바꾸고 공백을 정리 → 문장 끝마다 길게 쉬지 않게.
     '16.8초' 같은 소수점은 뒤에 공백이 없어서 그대로 둠. 맨 끝 마침표는 남김."""
@@ -115,7 +124,7 @@ class EdgeTTS:
             return self.cache[key]
         mp3 = self.loop.run_until_complete(self._fetch(text, voice, rate, volume))
         if not mp3:
-            raise RuntimeError("음성 데이터를 못 받음")
+            raise RuntimeError(_t('음성 데이터를 못 받음'))
         audio = decode_mp3(mp3)
         if len(self.cache) < 300:
             self.cache[key] = audio
@@ -242,7 +251,9 @@ class Voice:
                 if urgent2 or time.time() - t2 <= 8:
                     text, urgent = f"{text} {text2}", urgent or urgent2
             c = dict(self.cfg, **(override or {}))      # 지금 설정 (설정 창에서 바꾸면 바로 반영)
-            text = fix_numbers(text)
+            from i18n import is_en
+            if not is_en():
+                text = fix_numbers(text)
             if c.get("tts_compact", True):
                 text = compact_text(text)
             device = resolve(c.get("audio_output_device"), "output")
@@ -280,7 +291,7 @@ class Voice:
             use_edge = c.get("tts_engine", "edge") == "edge"
             if edge is not None and use_edge and time.time() >= edge_off_until:
                 try:
-                    out(*edge.synth(text, c.get("edge_voice", "ko-KR-InJoonNeural"),
+                    out(*edge.synth(text, voice_for_lang(c.get("edge_voice")),
                                     c.get("edge_rate", "+10%"), c.get("edge_volume", "+0%")))
                     edge_fail = 0
                     continue

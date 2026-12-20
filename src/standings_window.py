@@ -6,6 +6,7 @@
   내용       : 보일 칸 · 순서 · 레이스/퀄리/연습별
   클래스 헤더 : 클래스 이름 · 대수 · SOF · 채움 선 · 클래스 베스트 랩
   헤더       : 제목 · 세션"""
+from i18n import _t, _f, is_en  # noqa: E402  (언어: 한국어/English)
 
 import json
 import time
@@ -20,14 +21,14 @@ from theme import Themed
 POS_FILE = DATA_DIR / "standings_pos.json"
 ROW_H = {"compact": 19, "normal": 23, "wide": 28}
 # 칸: id → (폭 px, 정렬, 칸 이름)
-COLS = {"pos": (26, "e", "P"), "class_bar": (6, "w", ""), "num": (34, "e", "#"), "flag": (28, "c", "국가"),
-        "team": (None, "w", "팀"), "lic": (50, "c", "SR"), "ir": (40, "e", "iR"), "ir_delta": (36, "e", "±iR"),
-        "car": (74, "w", "차"), "interval": (52, "e", "앞차"), "last": (64, "e", "지난 랩"),
-        "best": (64, "e", "베스트"), "tire": (48, "c", "타이어"), "name": (None, "w", "이름"),
-        "gap": (56, "e", "선두"), "lap_delta": (34, "e", "랩"), "pit": (36, "c", "피트"),
-        "pit_lane": (44, "e", "피트레인"), "rel": (48, "e", "Rel"), "pit_box": (44, "e", "박스"),
-        "gained": (36, "e", "±P"), "black": (22, "c", ""), "avg5": (64, "e", "5랩"),
-        "avg10": (64, "e", "10랩"), "p2p": (34, "e", "P2P")}
+COLS = {"pos": (26, "e", "P"), "class_bar": (6, "w", ""), "num": (34, "e", "#"), "flag": (28, "c", "" if is_en() else _t('국가')),
+        "team": (None, "w", _t('팀')), "lic": (50, "c", "SR"), "ir": (40, "e", "iR"), "ir_delta": (36, "e", "±iR"),
+        "car": (74, "w", _t('차')), "interval": (52, "e", "Int" if is_en() else _t('앞차')), "last": (64, "e", _t('지난 랩')),
+        "best": (64, "e", _t('베스트')), "tire": (48, "c", _t('타이어')), "name": (None, "w", _t('이름')),
+        "gap": (56, "e", _t('선두')), "lap_delta": (34, "e", _t('랩')), "pit": (36, "c", _t('피트')),
+        "pit_lane": (44, "e", _t('피트레인')), "rel": (48, "e", "Rel"), "pit_box": (44, "e", _t('박스')),
+        "gained": (36, "e", "±P"), "black": (22, "c", ""), "avg5": (64, "e", _t('5랩')),
+        "avg10": (64, "e", _t('10랩')), "p2p": (34, "e", "P2P")}
 import flags
 
 
@@ -150,7 +151,7 @@ class StandingsWindow:
             return r.get("car") or "", T.c("label"), None
         if cid == "interval":
             if r["pos"] == 1:
-                return ("선두" if kind == "race" else ""), T.c("label"), None
+                return (_t('선두') if kind == "race" else ""), T.c("label"), None
             return sec(r.get("interval"), plus=kind != "race"), None, None
         if cid == "gap":
             if r.get("lap_delta") and kind == "race":
@@ -163,14 +164,14 @@ class StandingsWindow:
         if cid == "tire":
             wet = r.get("wet")
             st = r.get("stint")
-            t = "" if wet is None else ("웻" if wet else "드라이")
+            t = "" if wet is None else (_t('웻') if wet else _t('드라이'))
             col = "#4FC3F7" if wet else T.c("label")
             return (f"{t} {st}" if t and st is not None else (t or (str(st) if st is not None else ""))), col, None
         if cid == "lap_delta":
             return (f"-{r['lap_delta']}" if r.get("lap_delta") else ""), T.c("label"), None
         if cid == "pit":
             if r.get("in_box"):
-                return "박스", "#000000", "#FFB020"
+                return _t('박스'), "#000000", "#FFB020"
             return ("PIT", "#000000", "#c9d1db") if r.get("pit") else ("", None, None)
         if cid == "pit_lane":
             return sec(r.get("pit_lane")), T.c("label"), None
@@ -237,7 +238,7 @@ class StandingsWindow:
                 x += w + gapx
             y += 16 * k
         if not data or not data["classes"]:
-            cv.create_text(pad, y + 12 * k, text="데이터 대기 중", anchor="w", fill=label, font=F(9))
+            cv.create_text(pad, y + 12 * k, text=_t('데이터 대기 중'), anchor="w", fill=label, font=F(9))
             y += 28 * k
         else:
             now = time.time()
@@ -252,11 +253,11 @@ class StandingsWindow:
                         if hid == "cls_name":
                             t, col = cl["name"], cl["color"]
                         elif hid == "cls_count":
-                            t, col = f"{cl['count']}대", label
+                            t, col = _f('{0}대', cl['count']), label
                         elif hid == "cls_sof":
                             t, col = (f"SOF {cl['sof']}" if cl["sof"] else ""), label
                         elif hid == "cls_best":
-                            t, col = (f"베스트 {lap_str(cl['best'])}" if cl["best"] else ""), "#B36BFF"
+                            t, col = (_f('베스트 {0}', lap_str(cl['best'])) if cl["best"] else ""), "#B36BFF"
                         else:
                             continue
                         if not t:
@@ -375,7 +376,7 @@ class StandingsWindow:
             elif hid == "laps_left":
                 lr = s.get("laps_remain")
                 if lr is not None:
-                    out.append((f"남은 {lr}랩", T.c("text"), False))
+                    out.append((_f('남은 {0}랩', lr), T.c("text"), False))
             elif hid == "my_ir":
                 me = None
                 for cl in (data or {}).get("classes", []):

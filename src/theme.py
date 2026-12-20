@@ -5,6 +5,7 @@ config.json:
   "colors":       {"accent": "#FF7500", ...}   역할별 색 (없는 건 기본값)
   "class_colors": {"GT3": "#FF7500", ...}      클래스 이름별 색 (없으면 iRacing이 정한 클래스 색)
   "other_class_text": true                     다른 클래스 차 이름을 클래스 색으로"""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 DEFAULT_COLORS = {
     "accent": "#FF7500",     # 테두리 · 제목 · 내 차
@@ -22,17 +23,17 @@ DEFAULT_COLORS = {
 
 # 설정 창에 보일 이름과 설명 (순서대로)
 COLOR_ROLES = [
-    ("accent", "강조색", "테두리 · 제목 · 내 차"),
-    ("bg", "배경", "연료 창 · Relative 배경"),
-    ("text", "기본 글자", "숫자 · Relative 같은 랩 같은 클래스"),
-    ("label", "흐린 글자", "항목 이름 · iRating"),
-    ("lap_ahead", "랩 앞선 차", "Relative: 나보다 한 랩 이상 빠른 차"),
-    ("lapped", "백마커", "Relative: 나보다 한 랩 이상 뒤진 차"),
-    ("pit", "피트", "Relative: 피트에 있는 차"),
-    ("me_bg", "내 줄 배경", "Relative에서 내 차 줄"),
-    ("good", "좋음", "연료 목표 안쪽"),
-    ("bad", "나쁨", "연료 목표 초과"),
-    ("team", "팀", "팀원 데이터 표시"),
+    ("accent", _t('강조색'), _t('테두리 · 제목 · 내 차')),
+    ("bg", _t('배경'), _t('연료 창 · Relative 배경')),
+    ("text", _t('기본 글자'), _t('숫자 · Relative 같은 랩 같은 클래스')),
+    ("label", _t('흐린 글자'), _t('항목 이름 · iRating')),
+    ("lap_ahead", _t('랩 앞선 차'), _t('Relative: 나보다 한 랩 이상 빠른 차')),
+    ("lapped", _t('백마커'), _t('Relative: 나보다 한 랩 이상 뒤진 차')),
+    ("pit", _t('피트'), _t('Relative: 피트에 있는 차')),
+    ("me_bg", _t('내 줄 배경'), _t('Relative에서 내 차 줄')),
+    ("good", _t('좋음'), _t('연료 목표 안쪽')),
+    ("bad", _t('나쁨'), _t('연료 목표 초과')),
+    ("team", _t('팀'), _t('팀원 데이터 표시')),
 ]
 
 

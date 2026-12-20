@@ -12,6 +12,7 @@
   일반 : 앞/뒤 대수, 줄 높이, 줄 구분선, 칸 이름 보이기, 내 줄 강조
   내용 : 보일 칸과 순서, 레이스/퀄리/연습별 보이기
   헤더 : 제목, 세션 표시"""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import json
 import tkinter as tk
@@ -27,9 +28,9 @@ LIC_COLORS = {"R": ("#D9342B", "#FFFFFF"), "D": ("#F07F1A", "#000000"), "C": ("#
               "B": ("#2FA84F", "#FFFFFF"), "A": ("#1F73D9", "#FFFFFF"), "P": ("#1C1C1C", "#FFFFFF"),
               "W": ("#1C1C1C", "#FFFFFF")}
 # 칸: id → (글자 크기, 굵게, 폭(글자 수), 정렬, 칸 이름)
-CELL = {"pos": (10, True, 4, "e", "순위"), "class_bar": (10, False, 1, "w", ""), "num": (10, False, 4, "e", "#"),
-        "name": (10, False, 18, "w", "이름"), "lic": (8, True, 6, "center", "SR"), "ir": (9, False, 5, "e", "iR"),
-        "gap": (11, True, 6, "e", "간격"), "last": (9, False, 8, "e", "지난 랩"), "best": (9, False, 8, "e", "베스트"),
+CELL = {"pos": (10, True, 4, "e", _t('순위')), "class_bar": (10, False, 1, "w", ""), "num": (10, False, 4, "e", "#"),
+        "name": (10, False, 18, "w", _t('이름')), "lic": (8, True, 6, "center", "SR"), "ir": (9, False, 5, "e", "iR"),
+        "gap": (11, True, 6, "e", _t('간격')), "last": (9, False, 8, "e", _t('지난 랩')), "best": (9, False, 8, "e", _t('베스트')),
         "pit": (8, True, 4, "center", "")}
 ROW_PAD = {"compact": 0, "normal": 1, "wide": 3}
 
@@ -261,7 +262,7 @@ class RelativeWindow:
         v = self.engine.view()
         live, s = v["live"], v["state"]
         if not live:
-            self.status.configure(text="데이터 대기")
+            self.status.configure(text=_t('데이터 대기'))
             for cells in self.rows:
                 self._set(cells, None)
             return

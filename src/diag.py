@@ -4,6 +4,7 @@
 화면이 멈추거나(그리기가 늦음) 느려질 때 언제, 얼마나, 무엇 때문인지 적어 둠.
 문제가 생기면 이 파일 하나만 보내 주면 원인을 찾을 수 있음.
 (API 키 같은 비밀 정보는 절대 적지 않음)"""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import os
 import platform
@@ -56,7 +57,7 @@ def startup_info(version):
     try:
         import yaml
         fast = hasattr(yaml, "CSafeLoader")
-        log(f"세션 정보 읽기 부품(YAML): {'빠른 C 버전' if fast else '느린 파이썬 버전'}")
+        log(f"세션 정보 읽기 부품(YAML): {_t('빠른 C 버전') if fast else _t('느린 파이썬 버전')}")
     except Exception as e:
         log(f"YAML 확인 실패: {e}")
     if sys.platform == "win32":
@@ -110,7 +111,7 @@ def watch_ui(root, every_ms=100, limit_ms=400):
             if gap > 5 and state["last"] != dumped:
                 dumped = state["last"]
                 names = {t.ident: t.name for t in threading.enumerate()}
-                lines = [f"화면이 {gap:.0f}초째 멈춤 — 스레드 위치:"]
+                lines = [_f('화면이 {0:.0f}초째 멈춤 — 스레드 위치:', gap)]
                 for tid, frame in sys._current_frames().items():
                     lines.append(f"--- {names.get(tid, tid)}")
                     lines.extend(l.rstrip() for l in traceback.format_stack(frame)[-8:])
@@ -121,7 +122,7 @@ def watch_ui(root, every_ms=100, limit_ms=400):
 
 
 def open_file():
-    log("진단 기록 열기")
+    log(_t('진단 기록 열기'))
     try:
         if sys.platform == "win32":
             os.startfile(str(DIAG_FILE))       # noqa

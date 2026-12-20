@@ -190,6 +190,13 @@ kbd{background:#202833;border:1px solid var(--line2);border-bottom-width:2px;bor
 <div id="wSteps"></div>
 <div class="foot"><button class="btn" id="wLater">나중에 (다음에 켤 때 또 알려줘요)</button><button class="btn accent" id="wDone">다 했어요, 다시 안 보기</button></div>
 </div></div>
+<div class="welcome" id="langbox"><div class="box" style="width:min(520px,92vw);text-align:center">
+<span class="tag">Language · 언어</span>
+<h2>Choose your language · 언어를 고르세요</h2>
+<p class="lead">Settings, overlays, voice and AI answers all use this language. You can change it later in Team · tools → Language.<br>설정 창 · 오버레이 · 음성 · AI 대답 모두 이 언어로 나와요. 나중에 팀 · 도구 → 언어에서 바꿀 수 있어요.</p>
+<div class="foot" style="justify-content:center;gap:14px"><button class="btn accent" style="font-size:17px;padding:12px 28px" id="langKo">한국어</button><button class="btn accent" style="font-size:17px;padding:12px 28px" id="langEn">English</button></div>
+<p class="lead" id="langMsg" style="margin-top:14px;display:none">다시 시작하는 중... · Restarting...</p>
+</div></div>
 <div class="closebar" id="closebar">이 창을 닫으면 <b>오버레이와 엔지니어도 같이 꺼져요.</b> 레이스 중에는 최소화해 두세요.</div>
 
 <script>
@@ -531,9 +538,12 @@ function pgTools(page){
   const T=[["team","팀 모드","방 만들기 · 참가 (Radmin · Hamachi)"],["save_results","레이스 결과 저장","평균 랩타임 포함"],["cover_toggle","가림막 켜기/끄기","OBS 가림막을 지금 바로"],
     ["mute","음성 끄기/켜기","엔지니어 목소리"],["refresh","화면 새로고침","창이 비어 보이거나 깨져 보일 때"],["check_update","업데이트 확인","새 버전이 있으면 알려 줘요"],
     ["diag","진단 기록 열기","느리거나 화면이 이상할 때"],["settings","예전 설정 창","혹시 필요할 때만"],["quit","프로그램 종료","오버레이와 엔지니어를 모두 끔"]];
-  page.appendChild(h("div",{class:"tiles"},...T.map(([a,n,d])=>h("button",{class:"tile"+(a==="quit"?" danger":""),onclick:()=>{if(a==="quit"){if(!confirm("프로그램을 종료할까요? (오버레이 · 엔지니어 · 이 창 모두 꺼져요)"))return;QUITTING=true}act(a,[],a==="quit"?"종료했어요":"실행했어요")}},h("b",{},n),h("span",{},d)))));
+  page.appendChild(h("div",{class:"tiles"},...T.filter(t=>!(t[0]==="settings"&&SET.meta.lang==="en")).map(([a,n,d])=>h("button",{class:"tile"+(a==="quit"?" danger":""),onclick:()=>{if(a==="quit"){if(!confirm("프로그램을 종료할까요? (오버레이 · 엔지니어 · 이 창 모두 꺼져요)"))return;QUITTING=true}act(a,[],a==="quit"?"종료했어요":"실행했어요")}},h("b",{},n),h("span",{},d)))));
   const v=SET.values;
-  page.appendChild(panel(item("켤 때 업데이트 확인","",sw(v.check_updates!==false,x=>saveSet({check_updates:x}))),
+  page.appendChild(panel(item("언어 · Language","한국어 / English (바꾸면 프로그램이 다시 켜져요 · the program restarts)",
+      sel([["ko","한국어"],["en","English"]],SET.meta.lang||"ko",x=>{if(x===(SET.meta.lang||"ko"))return;
+        if(confirm("프로그램을 다시 켜서 언어를 바꿀까요?\nRestart the program to change the language?"))setLang(x);else pgRefresh()})),
+    item("켤 때 업데이트 확인","",sw(v.check_updates!==false,x=>saveSet({check_updates:x}))),
     item("콘솔 창 (검은 창) 보이기","문제 확인할 때만 켜세요. 꺼져 있어도 기록은 data\\console_log.txt에 남아요",sw(!!v.show_console,x=>saveSet({show_console:x})))));
 }
 function pgRefresh(){render()}
@@ -584,6 +594,13 @@ function showNews(n,then){
   $("#newsTitle").textContent=n.title; $("#newsTag").textContent="업데이트 완료 · v"+n.version+" 에서 바뀐 것";
   $("#newsBody").innerHTML=mdLite(n.body); $("#news").classList.add("show");
   $("#newsOk").onclick=async()=>{$("#news").classList.remove("show");try{await api("/api/settings",{seen_version:n.version});SET.values.seen_version=n.version}catch(e){}if(then)then()}}
+async function setLang(l,then){
+  const cur=SET.meta.lang||"ko";
+  try{await api("/api/settings",{language:l});SET.values.language=l}catch(e){toast("Failed: "+e.message);return}
+  if(l===cur){$("#langbox").classList.remove("show");if(then)then();return}
+  $("#langbox").classList.add("show");$("#langMsg").style.display="block";$("#langKo").disabled=$("#langEn").disabled=true;
+  QUITTING=true;await act("restart",[])}
+function showLang(then){$("#langbox").classList.add("show");$("#langKo").onclick=()=>setLang("ko",then);$("#langEn").onclick=()=>setLang("en",then)}
 $("#wLater").onclick=()=>$("#welcome").classList.remove("show");
 $("#wDone").onclick=async()=>{$("#welcome").classList.remove("show");try{await api("/api/settings",{welcome_v05_done:true});SET.values.welcome_v05_done=true}catch(e){}};
 let lastStates="";
@@ -592,7 +609,8 @@ async function poll(){
     if(!SET){SET=await api("/api/settings");buildNav();lastStates=JSON.stringify(ST.overlays);const want=location.hash.slice(1);
       go(want&&([...OV.map(o=>o[0]),...PAGES.map(p=>p[0])].includes(want))?want:(SET.has_key?"fuel":"ai"));
       const afterNews=()=>{if(!SET.values.welcome_v05_done)showWelcome()};
-      if(SET.meta.whats_new)showNews(SET.meta.whats_new,afterNews); else afterNews()}
+      const afterLang=()=>{if(SET.meta.whats_new)showNews(SET.meta.whats_new,afterNews); else afterNews()};
+      if(!SET.values.language)showLang(afterLang); else afterLang()}
     updateTop();
     const sig=JSON.stringify(ST.overlays); if(sig!==lastStates){lastStates=sig;if(OV.some(o=>o[0]===CUR)&&!document.activeElement?.matches("input,select,textarea"))ovPage(CUR)}
   }catch(e){$("#offline").classList.add("show")}

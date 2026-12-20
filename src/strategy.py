@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """전략 계산: 남은 거리, 피트 횟수별 전략 비교·추천, 다음 피트 랩, 주유량, 어디서 아낄지."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
 import math
 
@@ -72,14 +73,14 @@ def compute(s, avg, lap_time, tank, cfg, zones=None, full_rate=None, selected=No
     out = {"ok": False}
     fuel = s["fuel"]
     if fuel is None or not avg:
-        out["reason"] = "유효 랩이 아직 없어서 평균 소모량을 모름"
+        out["reason"] = _t('유효 랩이 아직 없어서 평균 소모량을 모름')
         return out
     pct = s["lap_dist_pct"] or 0.0
     lap = s["lap"] or 1
     out["laps_on_fuel"] = fuel / avg
     remain = remaining_laps(s, lap_time, cfg.get("timed_race_buffer_laps", 0.15))
     if remain is None:
-        out["reason"] = "남은 레이스 거리를 모름"
+        out["reason"] = _t('남은 레이스 거리를 모름')
         return out
     # 여유 연료: 기본 0.3랩, 남은 거리가 짧으면 그 10%까지만 (마지막 랩에 쓸데없이 피트 안 하게)
     margin_l = min(cfg["fuel_margin_laps"], max(remain * 0.1, 0.05)) * avg
@@ -107,7 +108,7 @@ def compute(s, avg, lap_time, tank, cfg, zones=None, full_rate=None, selected=No
         if save_pct > cfg["max_save_pct"] * 0.5:
             risk = cfg["risk_weight_s"] * (save_pct / cfg["max_save_pct"]) ** 2
         opt = {
-            "key": f"stop{k}", "name": f"{'세이브' if saving > 0.0005 else '풀푸시'} (피트 {k}회)",
+            "key": f"stop{k}", "name": _f('{0} (피트 {1}회)', _t('세이브') if saving > 0.0005 else _t('풀푸시'), k),
             "stops": k, "target_per_lap": round(target, 3), "saving_per_lap": round(saving, 3),
             "save_pct": round(save_pct * 100, 1), "time_loss_s": round(pit_time + save_time, 1),
             "risk_penalty_s": round(risk, 1), "score": pit_time + save_time + risk,
@@ -116,7 +117,7 @@ def compute(s, avg, lap_time, tank, cfg, zones=None, full_rate=None, selected=No
         options.append(opt)
 
     if not options:
-        out["reason"] = "가능한 전략이 없음"
+        out["reason"] = _t('가능한 전략이 없음')
         return out
     best = min(options, key=lambda o: o["score"])
     # 차이가 작으면 덜 아끼는(더 안정적인) 쪽

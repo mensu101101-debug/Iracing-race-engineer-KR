@@ -2,8 +2,9 @@
 """소리 장치(스피커·헤드셋·마이크) 목록과 찾기.
 config.json에는 장치 '이름'을 저장함 (장치 번호는 USB를 꽂고 뺄 때마다 바뀌어서).
 이름이 같은 장치가 여러 방식(MME, WASAPI 등)으로 보이면 Windows 기본 방식(MME)을 우선."""
+from i18n import _t, _f  # noqa: E402  (언어: 한국어/English)
 
-DEFAULT = "Windows 기본 장치"
+DEFAULT = _t('Windows 기본 장치')
 _PREFER = ["MME", "Windows DirectSound", "Windows WASAPI", "Windows WDM-KS"]
 
 
